@@ -1,5 +1,9 @@
+import hashlib
+import hmac
+import json
 import os
 import re
+import secrets
 from urllib.parse import quote
 import streamlit as st
 
@@ -52,6 +56,52 @@ TYPE_LABELS = {
 }
 
 DM_PIN = "1234"
+_DM_CONFIG_PATH = os.path.join(BASE_DIR, "universes", ".dm_config.json")
+
+
+def _hash_pin(pin: str, salt_bytes: bytes) -> str:
+    """DM şifresini tuzlanmış PBKDF2-HMAC-SHA256 ile özetler."""
+    return hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), salt_bytes, 120_000).hex()
+
+
+def has_custom_dm_pin() -> bool:
+    """Kullanıcı tarafından özel DM şifresi tanımlanıp tanımlanmadığını döner."""
+    return os.path.isfile(_DM_CONFIG_PATH)
+
+
+def verify_dm_pin(pin: str) -> bool:
+    """Girilen DM şifresini kalıcı hash dosyası (yoksa varsayılan DM_PIN) ile doğrular."""
+    candidate = str(pin or "")
+    if os.path.isfile(_DM_CONFIG_PATH):
+        try:
+            with open(_DM_CONFIG_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            salt_hex = data.get("salt", "")
+            hash_hex = data.get("pin_hash", "")
+            if salt_hex and hash_hex:
+                digest = _hash_pin(candidate, bytes.fromhex(salt_hex))
+                return hmac.compare_digest(digest, hash_hex)
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            pass
+    return hmac.compare_digest(candidate, DM_PIN)
+
+
+def update_dm_pin(current_pin: str, new_pin: str) -> tuple[bool, str]:
+    """Mevcut şifreyi doğruladıktan sonra yeni DM şifresini hash'leyip kaydeder."""
+    if not verify_dm_pin(current_pin):
+        return False, "Mevcut şifre hatalı."
+    cleaned = str(new_pin or "").strip()
+    if len(cleaned) < 3:
+        return False, "Yeni şifre en az 3 karakter olmalıdır."
+
+    salt = secrets.token_bytes(16)
+    payload = {"salt": salt.hex(), "pin_hash": _hash_pin(cleaned, salt)}
+    os.makedirs(os.path.dirname(_DM_CONFIG_PATH), exist_ok=True)
+    with open(_DM_CONFIG_PATH, "w", encoding="utf-8") as f:
+        json.dump(payload, f)
+    return True, "DM şifresi kalıcı olarak güncellendi."
+
+
 def is_dm_mode() -> bool:
     return st.session_state.get("is_dm",False)
 def is_visible(entity) -> bool:

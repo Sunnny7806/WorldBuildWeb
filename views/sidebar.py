@@ -1,7 +1,7 @@
 import streamlit as st
 from database import get_active_universe
 from worldManager import WorldManager
-from utils.constants import MATERIAL_ICONS, goTo, is_dm_mode
+from utils.constants import MATERIAL_ICONS, goTo, is_dm_mode, verify_dm_pin
 
 # SOLDAKİ KARTLARIN VE ARAMA ÇUBUĞUNUN OLDUĞU KISMIN KODLARI.
 
@@ -32,6 +32,22 @@ def render_sidebar():
             st.query_params.pop("u", None)
             st.query_params.pop("page", None)
             st.rerun()
+
+        c_m1, c_m2 = st.columns([1.7, 1], vertical_alignment="center")
+        if dm_mode:
+            c_m1.caption(":material/crown: Mod: **DM Aktif**")
+            if c_m2.button("Oyuncu", icon=":material/lock:", key="sb_dm_logout_btn", help="Oyuncu moduna geç", width="stretch"):
+                st.session_state["is_dm"] = False
+                st.rerun()
+        else:
+            c_m1.caption(":material/shield: Mod: **Oyuncu**")
+            with c_m2.popover("DM", icon=":material/key:", help="DM Girişi", width="stretch"):
+                password = st.text_input("DM Şifresi", type="password", key="sb_dm_pass")
+                if st.button("Giriş Yap", key="sb_dm_login_btn", type="primary", width="stretch"):
+                    if verify_dm_pin(password):
+                        st.session_state["is_dm"] = True
+                        st.rerun()
+                    st.error("DM notlarına bakamazsın dostum...")
 
         st.divider()
         st.subheader(":material/auto_stories: Kartlar")

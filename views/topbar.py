@@ -7,8 +7,9 @@ import streamlit as st
 from database import get_active_universe
 from worldManager import WorldManager
 from utils.audio import find_sfx_file
-from utils.constants import DM_PIN, is_dm_mode
+from utils.constants import has_custom_dm_pin, is_dm_mode, update_dm_pin
 from utils.dice import ALLOWED_DICE_SIDES, format_modifier, get_modifier, roll_dice_values
+from utils.invite import build_invite_url, get_local_ips, get_tunnel_status, start_cloudflare_tunnel, stop_cloudflare_tunnel
 from utils.theme import get_theme_mode, render_roll_toast, render_theme_toggle_button
 
 _SFX_MIME_MAP = {
@@ -114,43 +115,90 @@ def _build_soundboard_url() -> str:
     return url
 
 
+def _render_dm_settings_popover(active_u: str):
+    """DM için tek açılır pencerede Oyuncu Davet Linkleri ve Şifre Değiştirme panelini çizer."""
+    tab_inv, tab_pin = st.tabs(["Oyuncu Davet", "DM Şifresi"])
+
+    with tab_inv:
+        st.caption(":material/wifi: **Aynı Wi-Fi / VPN Linki**")
+        ips = get_local_ips()
+        st.code(build_invite_url(ips[0], universe_name=active_u), language=None)
+        if len(ips) > 1:
+            with st.expander(f"Diğer yerel IP'ler ({len(ips) - 1})"):
+                for extra_ip in ips[1:]:
+                    st.code(build_invite_url(extra_ip, universe_name=active_u), language=None)
+        st.caption("Aynı ağdaki oyuncular bu linkten doğrudan Oyuncu Modu ile girer.")
+
+        st.divider()
+        st.caption(":material/public: **Geçici Online Link (Farklı Evler)**")
+        t_state = get_tunnel_status()
+        if t_state["running"] and t_state["url"]:
+            tunnel_url = build_invite_url(t_state["url"], universe_name=active_u)
+            st.success("Geçici tünel açık")
+            st.code(tunnel_url, language=None)
+            if st.button("Tüneli Kapat", icon=":material/stop:", key="top_stop_tunnel_btn", width="stretch"):
+                stop_cloudflare_tunnel()
+                st.rerun()
+        elif t_state["available"]:
+            if st.button("Geçici Online Link Oluştur", icon=":material/share:", key="top_start_tunnel_btn", type="primary", width="stretch"):
+                with st.spinner("Cloudflare tüneli başlatılıyor..."):
+                    ok, msg = start_cloudflare_tunnel()
+                if ok:
+                    st.rerun()
+                st.error(msg)
+        else:
+            st.info("Farklı evlerden tek linkle giriş için bilgisayarda `cloudflared` kurulu olmalıdır:")
+            st.code("winget install Cloudflare.cloudflared", language="powershell")
+
+    with tab_pin:
+        if has_custom_dm_pin():
+            st.caption("Özel DM şifresi aktif; tüm evrenlerde geçerlidir.")
+        else:
+            st.caption("Varsayılan şifre (`1234`) kullanılıyor. Online oyun öncesi değiştirmeniz önerilir.")
+
+        with st.form("form_change_dm_pin", clear_on_submit=True):
+            cur_pin = st.text_input("Mevcut Şifre", type="password", key="cfg_cur_pin")
+            new_pin = st.text_input("Yeni Şifre", type="password", key="cfg_new_pin")
+            new_pin2 = st.text_input("Yeni Şifre (Tekrar)", type="password", key="cfg_new_pin2")
+            if st.form_submit_button("Şifreyi Güncelle", type="primary", width="stretch"):
+                if new_pin != new_pin2:
+                    st.error("Yeni şifreler birbiriyle eşleşmiyor.")
+                else:
+                    ok, msg = update_dm_pin(cur_pin, new_pin)
+                    if ok:
+                        st.success(msg)
+                    else:
+                        st.error(msg)
+
+
 def render_topbar():
-    """Sayfanın en üstünde Mod/DM geçişi, Günlük, Harita, Ses Masası, Zar At ve Tema çubuğunu çizer."""
+    """Sayfanın en üstünde Günlük, Harita, DM/Savaş, Ses Masası, Zar At, Davet/Ayar ve Tema çubuğunu çizer."""
     dm_mode = is_dm_mode()
+    active_u = get_active_universe()
     current_page = st.query_params.get("page", "")
     combat_active = (not dm_mode) and bool(WorldManager.get_encounter().get("is_active"))
-    show_combat_col = dm_mode or combat_active
 
     with st.container(border=True, key="rpg_topbar"):
-        if show_combat_col:
-            c_mode, c_dm, c_sess, c_home, c_combat, c_sound, c_dice, c_theme = st.columns(
-                [1.05, 1.25, 0.9, 0.9, 1.1, 1.05, 0.95, 1.05],
+        if dm_mode:
+            c_sess, c_home, c_combat, c_sound, c_dice, c_cfg, c_theme = st.columns(
+                [1.0, 0.95, 1.15, 1.1, 1.0, 1.25, 1.05],
                 vertical_alignment="center",
             )
+        elif combat_active:
+            c_sess, c_home, c_combat, c_sound, c_dice, c_theme = st.columns(
+                [1.05, 1.0, 1.25, 1.15, 1.05, 1.15],
+                vertical_alignment="center",
+            )
+            c_cfg = None
         else:
-            c_mode, c_dm, c_sess, c_home, c_sound, c_dice, c_theme = st.columns(
-                [1.15, 1.3, 1.0, 1.0, 1.15, 1.0, 1.1],
+            c_sess, c_home, c_sound, c_dice, c_theme = st.columns(
+                [1.1, 1.1, 1.2, 1.15, 1.2],
                 vertical_alignment="center",
             )
             c_combat = None
+            c_cfg = None
 
-        # En solda: Mevcut mod + DM moduna geçiş
-        if dm_mode:
-            c_mode.markdown(":material/crown: **DM Modu**")
-            if c_dm.button("Oyuncu Moduna Geç", icon=":material/lock:", key="top_dm_logout_btn", width="stretch"):
-                st.session_state["is_dm"] = False
-                st.rerun()
-        else:
-            c_mode.markdown(":material/shield: **Oyuncu Modu**")
-            with c_dm.popover("DM Girişi", icon=":material/key:", width="stretch"):
-                password = st.text_input("DM Şifresi", type="password", key="top_dm_pass")
-                if st.button("Giriş Yap", key="top_dm_login_btn", type="primary", width="stretch"):
-                    if password == DM_PIN:
-                        st.session_state["is_dm"] = True
-                        st.rerun()
-                    st.error("DM notlarına bakamazsın dostum...")
-
-        # Sonra: Günlük (+ Harita / DM Masası varsa)
+        # Gezinme butonları
         if c_sess.button(
             "Günlük",
             icon=":material/history_edu:",
@@ -247,6 +295,10 @@ def render_topbar():
                         if scol.button(stat_key, key=f"top_stat_{stat_key}", help=f"{stat_key} {mod_str}", width="stretch"):
                             res = roll_dice_values(1, 20, mod, mode)
                             _record_roll(f"{roller_name} - {stat_key}", res)
+
+        if c_cfg is not None:
+            with c_cfg.popover("Davet & Ayar", icon=":material/settings:", width="stretch"):
+                _render_dm_settings_popover(active_u)
 
         # En sağda: Gece Modu / Parşömen
         with c_theme:
