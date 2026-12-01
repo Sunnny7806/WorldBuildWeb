@@ -1,6 +1,8 @@
 import re
 import random
 
+ALLOWED_DICE_SIDES = (4,6,8,10,12,100,20)
+
 def get_modifier(score: int) -> int:
     """D&D 5e stat puanından (örn: 14) bonus/ceza değerini (-5 ile +10 arası) hesaplar."""
     try:
@@ -20,44 +22,72 @@ def roll_d20(bonus: int = 0) -> tuple[int, int]:
     total = natural + bonus
     return natural, total
 
-def roll_dice(expression: str) -> tuple[int, str]:
-    """
-    '2d6+3', '1d8', '3d4-1' veya düz sayı formatındaki ifadeleri çözer ve zar atar.
-    Dönüş: (toplam_sonuç, açıklama_metni)
-    Örn: (11, '2d6 (4, 4) + 3 = 11')
-    """
-    clean_expr = str(expression).strip().replace(" ", "").lower()
+def roll_dice_values(count:int, sides: int, bonus:int = 0, mode:str="normal") ->  dict:
+    valid = True
+    if (not (1 <= count <= 10)) or sides not in ALLOWED_DICE_SIDES:
+        valid = False
+        return {"valid": False, "expr": "", "rolls": [], "chosen": None, "dropped": None, "bonus": bonus, "total": 0, "mode": "normal", "is_nat20": False, "is_nat1": False, "breakdown": "Geçersiz zar adedi veya zar tipi"}
+    rolls = []
+    if count == 1 and mode in ("adv","dis"):
+        rolls.append(random.randint(1,sides))
+        rolls.append(random.randint(1,sides))
+        if mode == "adv":
+            chosen = max(rolls)
+            dropped = min(rolls)
+        elif mode == "dis":
+            chosen = min(rolls)
+            dropped = max(rolls)
+    else:
+        for i in range(count):
+            rolls.append(random.randint(1,sides))
+        chosen = rolls[0] if count == 1 else None
+        dropped = None
+    if bonus == 0: 
+        expr = f"{count}d{sides}"
+        bonus_str = ""
+    elif bonus > 0:
+        expr = f"{count}d{sides}+{bonus}"
+        bonus_str = f" + {bonus}"
+    else:
+        expr = f"{count}d{sides}{bonus}"
+        bonus_str = f" - {abs(bonus)}"
+    effective_mode = mode if (count==1 and mode in ("adv","dis"))else "normal"
+    rolls_repr = ", ".join(map(str,rolls))
+    if effective_mode != "normal":
+        mode_tag = " [Avantaj] " if effective_mode == "adv" else " [Dezavantaj] "
+    else: mode_tag = ""
+    total = (chosen if effective_mode != "normal" else sum(rolls)) + bonus
+    is_nat20 = bool(sides == 20 and chosen ==20) 
+    is_nat1 = bool(sides == 20 and chosen == 1)
+    breakdown = f"{count}d{sides}{mode_tag} [{rolls_repr}]{bonus_str} = {total}"
+    zar = {"valid":valid,"expr":expr,"rolls":rolls,"chosen":chosen,"dropped":dropped,"bonus":bonus,"total":total,"mode":effective_mode,"is_nat20":is_nat20,"is_nat1":is_nat1,"breakdown":breakdown}
+    return zar
     
+
+
+def roll_detailed(expression:str, mode:str="normal") -> dict:
+    clean_expr = str(expression).strip().replace(" ", "").lower()   
     # regex: (adet)d(zar_tipi)(opsiyonel +/- bonus)
     match = re.match(r'^(\d*)d(\d+)(?:([+-])(\d+))?$', clean_expr)
     if not match:
         # Eğer sadece düz bir sayıysa
         try:
             val = int(clean_expr)
-            return val, str(val)
+            return {"valid": True, "expr": str(val), "rolls": [], "chosen": val, "dropped": None, "bonus": 0, "total": val, "mode": "normal", "is_nat20": False, "is_nat1": False, "breakdown": str(val)}
         except ValueError:
-            return 0, "Geçersiz ifade"
-
+            return {"valid": False, "expr": "", "rolls": [], "chosen": None, "dropped": None, "bonus": 0, "total": 0, "mode": "normal", "is_nat20": False, "is_nat1": False, "breakdown": "Geçersiz zar adedi veya zar tipi"}
     count_str, sides_str, sign, bonus_str = match.groups()
     count = int(count_str) if count_str else 1
     sides = int(sides_str)
     bonus = int(bonus_str) if bonus_str else 0
     if sign == "-":
         bonus = -bonus
+    return roll_dice_values(count,sides,bonus,mode=mode)
+    
 
-    if count <= 0 or sides <= 0:
-        return 0, "0"
+def roll_dice(expression: str) -> tuple[int, str]:
+    res = roll_detailed(expression)
+    return res["total"], res["breakdown"]
+    
+    
 
-    rolls = [random.randint(1, sides) for _ in range(count)]
-    sum_rolls = sum(rolls)
-    total = sum_rolls + bonus
-
-    rolls_repr = ", ".join(map(str, rolls))
-    if bonus > 0:
-        breakdown = f"{count}d{sides} [{rolls_repr}] + {bonus} = {total}"
-    elif bonus < 0:
-        breakdown = f"{count}d{sides} [{rolls_repr}] - {abs(bonus)} = {total}"
-    else:
-        breakdown = f"{count}d{sides} [{rolls_repr}] = {total}"
-
-    return total, breakdown

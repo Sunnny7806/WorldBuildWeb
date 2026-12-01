@@ -1,4 +1,3 @@
-import os
 import json
 import random
 import uuid
@@ -24,9 +23,10 @@ def render_dm_screen():
     st.title("⚔️ DM Masası — Karşılaşma & Canavar Yönetimi")
     st.caption("Oyun anında inisiyatif sırasını yönetin, canavarları sahneye sürün ve anlık can takibi yapın.")
 
-    tab_encounter, tab_bestiary = st.tabs([
+    tab_encounter, tab_bestiary, tab_material = st.tabs([
         "⚔️ Canlı Karşılaşma (Encounter Runner)",
-        "🐉 Canavar Kütüphanesi (Bestiary)"
+        "🐉 Canavar Kütüphanesi (Bestiary)",
+        "Materyal Kataloğu"
     ])
 
     # =========================================================================
@@ -41,19 +41,19 @@ def render_dm_screen():
 
         top_c1.markdown(f"### 🛡️ Tur: **{encounter['round']}**")
 
-        if top_c2.button("▶️ Sıradaki Tur (Next Turn)", type="primary", use_container_width=True, disabled=len(combatants) == 0):
+        if top_c2.button("▶️ Sıradaki Tur (Next Turn)", type="primary", width="stretch", disabled=len(combatants) == 0):
             if combatants:
                 encounter["turn_idx"] = (encounter["turn_idx"] + 1) % len(combatants)
                 if encounter["turn_idx"] == 0:
                     encounter["round"] += 1
                 save_and_rerun(encounter)
 
-        if top_c3.button("🔄 İnisiyatife Göre Diz", use_container_width=True, disabled=len(combatants) == 0):
+        if top_c3.button("🔄 İnisiyatife Göre Diz", width="stretch", disabled=len(combatants) == 0):
             combatants.sort(key=lambda x: x["init"], reverse=True)
             encounter["turn_idx"] = 0
             save_and_rerun(encounter)
 
-        if top_c4.button("🏁 Karşılaşmayı Bitir", use_container_width=True, disabled=len(combatants) == 0):
+        if top_c4.button("🏁 Karşılaşmayı Bitir", width="stretch", disabled=len(combatants) == 0):
             encounter["is_active"] = False
             encounter["round"] = 1
             encounter["turn_idx"] = 0
@@ -84,7 +84,7 @@ def render_dm_screen():
                 if available_pcs:
                     sel_pc = st.selectbox("Oyuncu Seç:", options=available_pcs, format_func=lambda x: f"{x.name} (AC: {getattr(x.character, 'armor_class', 10)})", key="sel_enc_pc")
                     add_pc_init = st.number_input("Manuel İnisiyatif (Masada atılan zar):", value=10, min_value=1, max_value=40, key="inp_pc_init")
-                    if st.button("➕ Oyuncuyu Sahneye Ekle", key="btn_add_pc_to_enc", use_container_width=True):
+                    if st.button("➕ Oyuncuyu Sahneye Ekle", key="btn_add_pc_to_enc", width="stretch"):
                         c_stat = sel_pc.character
                         hp_m = getattr(c_stat, "hp_max", 10) or 10
                         hp_c = getattr(c_stat, "hp_current", hp_m)
@@ -119,7 +119,7 @@ def render_dm_screen():
                     mob_count = count_col.number_input("Adet:", min_value=1, max_value=10, value=1, key="inp_mob_count")
                     auto_init = init_col.checkbox("🎲 Otomatik İnisiyatif At", value=True, key="chk_mob_auto_init")
 
-                    if st.button("🚀 Canavarları Sahneye Sür", key="btn_add_mob_to_enc", type="primary", use_container_width=True):
+                    if st.button("🚀 Canavarları Sahneye Sür", key="btn_add_mob_to_enc", type="primary", width="stretch"):
                         m_stat = sel_mob.monster
                         dex_mod = 0
                         try:
@@ -289,7 +289,7 @@ def render_dm_screen():
                     m_attack_dmg = st.text_input("Hasar Zarı", value="1d8+2 Kesici")
                     m_traits = st.text_area("Özel Nitelikler & Pasifler (İsteğe bağlı)", placeholder="Karanlık Görüşü, Büyü Direnci...")
 
-                    submit_mob = st.form_submit_button("💾 Canavarı Kaydet", type="primary", use_container_width=True)
+                    submit_mob = st.form_submit_button("💾 Canavarı Kaydet", type="primary", width="stretch")
 
                     if submit_mob:
                         m_name = m_name.strip()
@@ -319,7 +319,7 @@ def render_dm_screen():
         with b_c2:
             with st.expander("📦 Klasik SRD Canavarlarını Yükle"):
                 st.caption("D&D 5e'nin en çok kullanılan 9 klasik canavarını (Goblin, Kurt, İskelet, Zombi, Ogre, Haydut, Ejderha vb.) tek tıkla bu evrene aktarabilirsiniz.")
-                if st.button("🚀 Hazır Canavarları Bu Evrene İçe Aktar", key="btn_import_srd", use_container_width=True):
+                if st.button("🚀 Hazır Canavarları Bu Evrene İçe Aktar", key="btn_import_srd", width="stretch"):
                     srd_list = get_srd_monsters()
                     added_count = 0
                     for m_data in srd_list:
@@ -361,7 +361,7 @@ def render_dm_screen():
                         st.caption(f"🏃 Hız: {spd_val}")
 
                     with c3:
-                        if st.button("⚔️ Sahneye Sür", key=f"quick_stage_{mob.id}", use_container_width=True, type="primary"):
+                        if st.button("⚔️ Sahneye Sür", key=f"quick_stage_{mob.id}", width="stretch", type="primary"):
                             encounter = _init_encounter_state()
                             raw_acts = getattr(m_info, "actions_json", "") or "[]"
                             try:
@@ -395,4 +395,32 @@ def render_dm_screen():
                             save_and_rerun(encounter)
 
                     with c4:
-                        st.button("📖 Sayfasını Aç", key=f"open_mob_{mob.id}", on_click=goTo, args=(mob.name,), use_container_width=True)
+                        st.button("📖 Sayfasını Aç", key=f"open_mob_{mob.id}", on_click=goTo, args=(mob.name,), width="stretch")
+
+    with tab_material:
+        materials = WorldManager.get_materials()
+        with st.form("form_create_material",clear_on_submit=True):
+            mat_name = st.text_input("Materyalin adı",value="")
+            mat_cat = st.selectbox("Malzeme Türü",options=["Genel","Simya","Büyü Materyali","Üretim"])
+            mat_qty = st.text_input("Birim(adet, şişe, gram)",value="adet")
+            mat_desc = st.text_input("Materyal Açıklaması(İsteğe Bağlı)")
+            mat_submit = st.form_submit_button("Kaydet",type="primary")
+        if mat_submit:
+            mat_name = mat_name.strip()
+            if not mat_name: st.error("İsim boş bıraklamaz")
+            elif any(m.name.lower() == mat_name.lower() for m in materials):
+                st.warning("Bu isimde bir materyal zaten var")
+            else:
+                WorldManager.create_material(name=mat_name, category=mat_cat, unit= mat_qty, description=mat_desc)
+                st.rerun()
+        if not materials: st.info("Bu evrende hiç materyal tanımlanmamış")
+        for m in materials:
+            with st.container(border=True):
+                c1, c2 = st.columns([4,1], vertical_alignment="center")
+                c1.markdown(f"**{m.name}** - ({m.unit})")
+                if m.description:
+                    c1.caption(f"{m.category} - {m.description}")
+                else:c1.caption(m.category)
+                if c2.button("Sil", key=f"del_mat_{m.id}", width="stretch"):
+                    WorldManager.delete_material(m.id)
+                    st.rerun()

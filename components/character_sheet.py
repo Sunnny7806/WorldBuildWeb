@@ -1,8 +1,7 @@
 import json
-import random
 import streamlit as st
 from worldManager import WorldManager
-from utils.constants import goTo, is_dm_mode, is_visible,is_visible
+from utils.constants import goTo, is_dm_mode, is_visible
 from utils.dice import get_modifier, format_modifier, roll_d20
 
 
@@ -63,13 +62,13 @@ def render_character_sheet(entity):
 
             hpc1, hpc2, hpc3 = st.columns([2,1,1], vertical_alignment="center")
             quantity = hpc1.number_input("Miktar Giriniz", min_value=0,key=f"hasar_miktari_kutusu_{entity.id}")
-            if hpc2.button("Can Eksilt", key=f"hasar_btn_{entity.id}",use_container_width=True,type="primary"):
+            if hpc2.button("Can Eksilt", key=f"hasar_btn_{entity.id}", width="stretch", type="primary"):
                 WorldManager.update_character_hp(entity.id, 0-quantity)
                 st.rerun()        
-            if hpc2.button("Can Ekle", key=f"can_btn_{entity.id}",use_container_width=True):
+            if hpc2.button("Can Ekle", key=f"can_btn_{entity.id}", width="stretch"):
                 WorldManager.update_character_hp(entity.id, quantity)       
                 st.rerun()
-            if hpc3.button("Tüm canı doldur", key=f"tüm_can__heal_btn_{entity.id}",use_container_width=True):
+            if hpc3.button("Tüm canı doldur", key=f"tüm_can__heal_btn_{entity.id}", width="stretch"):
                 WorldManager.update_character_hp(entity.id, hp_max)       
                 st.rerun()
 
@@ -115,7 +114,7 @@ def render_character_sheet(entity):
 
                 ed_spells = st.text_area("Büyüler & Özel Yetenekler", value=spells_content or '', height=100, key=f"ed_spells_{entity.id}")
 
-                if st.button("💾 Karakter Kâğıdını Kaydet", key=f"btn_save_sheet_{entity.id}", type="primary", use_container_width=True):
+                if st.button("💾 Karakter Kâğıdını Kaydet", key=f"btn_save_sheet_{entity.id}", type="primary", width="stretch"):
                     new_stats_json = json.dumps({
                         "STR": int(n_str), "DEX": int(n_dex), "CON": int(n_con),
                         "INT": int(n_int), "WIS": int(n_wis), "CHA": int(n_cha)
@@ -146,7 +145,7 @@ def render_character_sheet(entity):
         # Karakterin Çantasına Hızlı Eşya Koyma
         if is_dm_mode():    
             with st.expander("➕ Çantaya Eşya Ekle / Devret"):
-                all_items = [e for e in WorldManager.get_all_entities() if e.entity_type == "item"]
+                all_items = WorldManager.get_all_items()
                 available_items = [it for it in all_items if not it.item or it.item.owner_id != entity.id]
                 if available_items:
                     c_it1, c_it2 = st.columns([3, 1], vertical_alignment="bottom")
@@ -156,9 +155,39 @@ def render_character_sheet(entity):
                         format_func=lambda x: x.name, 
                         key=f"give_item_{entity.id}"
                     )
-                    if c_it2.button("🎒 Çantaya Ver", key=f"btn_give_{entity.id}", use_container_width=True):
+                    if c_it2.button("🎒 Çantaya Ver", key=f"btn_give_{entity.id}", width="stretch"):
                         WorldManager.updateEntity(chosen_item.id, owner_id=entity.id, location_id=None)
                         st.success(f"{chosen_item.name} çantaya eklendi!")
                         st.rerun()
                 else:
                     st.caption("Verilebilecek başka eşya bulunmuyor.")
+
+        st.divider()
+        st.subheader("🧪 Bileşen ve Materyal Kesesi")
+        pouch = WorldManager.get_character_pouch(entity.id)
+        if not pouch:st.caption("Herhangi bir materyal mevcut değil.")
+        else:
+            for item in pouch:
+                m1,m2,m3,m4 = st.columns([3,0.7,0.7,0.8],vertical_alignment="center")
+                m1.markdown(f"**{item.name}** - ({item.qty} {item.unit})")
+                if item.description:
+                    m1.caption(f"{item.category} - {item.description}")
+                else:m1.caption(item.category)
+                if m2.button("-",key=f"pouch_dec_{entity.id}_{item.material_id}",width="stretch"):
+                    WorldManager.adjust_pouch_qty(entity.id,item.material_id,-1)
+                    st.rerun()
+                if m3.button("+",key=f"pouch_inc_{entity.id}_{item.material_id}",width="stretch"):
+                    WorldManager.adjust_pouch_qty(entity.id,item.material_id,+1)
+                    st.rerun()
+                if m4.button("Sil",key=f"pouch_del_{entity.id}_{item.material_id}",width="stretch"):
+                    WorldManager.remove_pouch_item(entity.id,item.material_id)
+                    st.rerun()
+        catalog = WorldManager.get_materials()
+        if not catalog: st.info("DM henüz bir materyal tanımlamamış.")
+        else:
+            p1,p2,p3 = st.columns([3,1,1.3],vertical_alignment="bottom")
+            chosen = p1.selectbox("Materyal", catalog, format_func=lambda m: f"{m.name} ({m.category}) - {m.unit}", key=f"pouch_sel_{entity.id}")
+            qty = p2.number_input("Adet",min_value=1,value=1,step=1,key=f"pouch_qty_{entity.id}")
+            if p3.button("Keseye Ekle",key=f"pouch_add_{entity.id}", width="stretch"):
+                WorldManager.adjust_pouch_qty(entity.id,chosen.id, int(qty))
+                st.rerun()

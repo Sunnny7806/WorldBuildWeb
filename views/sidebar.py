@@ -1,122 +1,81 @@
 import streamlit as st
-from worldManager import WorldManager
-from utils.constants import TYPE_ICONS, goTo, DM_PIN, is_dm_mode
 from database import get_active_universe
+from worldManager import WorldManager
+from utils.constants import MATERIAL_ICONS, goTo, is_dm_mode
 
 # SOLDAKİ KARTLARIN VE ARAMA ÇUBUĞUNUN OLDUĞU KISMIN KODLARI.
 
+SIDEBAR_FILTERS = (
+    ("all", "Tümü", lambda e: True),
+    ("player", ":material/star: Oyuncu", lambda e: e.is_player),
+    ("npc", ":material/person: NPC", lambda e: e.entity_type == "character" and not e.is_player),
+    ("monster", ":material/skull: Canavar", lambda e: e.entity_type == "monster"),
+    ("location", ":material/castle: Şehir", lambda e: e.entity_type == "location"),
+    ("district", ":material/storefront: Mekan", lambda e: e.entity_type == "district"),
+    ("faction", ":material/shield: Lonca", lambda e: e.entity_type == "faction"),
+    ("item", ":material/diamond: Eşya", lambda e: e.entity_type == "item"),
+    ("god", ":material/bolt: Tanrı", lambda e: e.entity_type == "god"),
+    ("lore", ":material/menu_book: Lore", lambda e: e.entity_type == "lore"),
+)
+
 
 def render_sidebar():
+    """Sol kenar çubuğunu aktif evren seçimi, kart arama, filtreleme ve renkli kart listesi olarak çizer."""
     dm_mode = is_dm_mode()
-    """Sol kenar çubuğunu (Arama, Kompakt Kategori Filtreleri, Liste ve Yeni Sayfa Butonu) çizer."""
+    active_u = get_active_universe()
     with st.sidebar:
-        # Kompakt stil CSS (Yazıları ve butonları küçülterek yer tasarrufu sağlar)
-        st.markdown(
-            """
-            <style>
-            /* Kompakt filtre hapları (pills) */
-            div[data-testid="stPills"] button {
-                padding: 1px 7px !important;
-                font-size: 11px !important;
-                min-height: 24px !important;
-                line-height: 1.1 !important;
-            }
-            /* Sol menü varlık butonlarını daha zarif ve kompakt yapar */
-            div[data-testid="stSidebar"] div.stButton > button {
-                padding: 3px 8px !important;
-                font-size: 13px !important;
-                min-height: 32px !important;
-            }
-            </style>
-            """,
-            unsafe_allow_html=True
+        c_u1, c_u2 = st.columns([1.7, 1], vertical_alignment="center")
+        c_u1.caption(f":material/public: Evren: **{active_u}**")
+        if c_u2.button("Değiştir", icon=":material/swap_horiz:", key="sb_swap_universe_btn", width="stretch"):
+            st.session_state.pop("active_universe", None)
+            st.session_state["is_dm"] = False
+            st.query_params.pop("u", None)
+            st.query_params.pop("page", None)
+            st.rerun()
+
+        st.divider()
+        st.subheader(":material/auto_stories: Kartlar")
+        keyword = st.text_input("Ara", label_visibility="collapsed", placeholder="Kart içinde ara...")
+        entities = (
+            WorldManager.search_summaries(keyword, include_secret=dm_mode)
+            if keyword
+            else WorldManager.get_entity_summaries(include_secret=dm_mode)
         )
 
-        active_u = get_active_universe()
-        c_u1, c_u2 = st.columns([2, 1], vertical_alignment="center")
-        c_u1.caption(f"🪐 Evren: **{active_u}**")
-        if dm_mode:
-            if c_u2.button("🔄 Değiştir", use_container_width=True):
-                st.session_state.pop("active_universe", None)
-                st.query_params.clear()
-                st.rerun()
-            dm_u1, dm_u2 = st.columns([2,1], vertical_alignment="center")
-            dm_u1.caption(f"👑 DM Modu Aktif")
-            if dm_u2.button("🔒 Oyuncu Moduna Geç", use_container_width=True):
-                st.session_state["is_dm"] = False
-                st.rerun()
-        else:
-            st.caption(f"🛡️ Oyuncu Görünümü")    
-            with st.expander("🔑 DM Girişi"):
-                password = st.text_input("Şifre",type="password",key="dm_pass")
-                if st.button("Giriş",key="dm_login_button"):
-                    if password == DM_PIN:
-                        st.session_state["is_dm"] = True
-                        st.rerun()
-                    st.error("DM notlarına bakamazsın dostum...")
-           
-
-        
-
-        # Aşama 4: DM Masası (Karşılaşma & Canavarlar) Hızlı Giriş Buton
-        if dm_mode:
-            if st.button("⚔️ DM Masası & Savaş", type="primary", use_container_width=True):
-                st.query_params["page"] = "__dm_screen__"
-                st.rerun()
-        else:
-            if WorldManager.get_encounter().get("is_active"):
-                if st.button("⚔️ Savaş Sırası (İnisiyatif)",type="primary", use_container_width=True):
-                    st.query_params["page"] = "__player_combat__"
-                    st.rerun()
-        if st.button("Session Günlüğü",width="stretch"):
-            st.query_params["page"] = "__sessions__"
-            st.rerun()
-        st.divider()
-        st.title("📜 RPG Wiki")
-        keyword = st.text_input("🔍 Ara", label_visibility="collapsed", placeholder="🔍 Ara...")
-        entities = WorldManager.search_summaries(keyword, include_secret=dm_mode) if keyword else WorldManager.get_entity_summaries(include_secret=dm_mode)
-
-        # Tüm Varlık Türleri İçin Kompakt Kategori Filtresi
+        visible_filters = [
+            f for f in SIDEBAR_FILTERS if dm_mode or f[0] != "monster"
+        ]
         if not dm_mode:
-            filter_options = [
-                "Tümü", "⭐ Oyuncu", "🎭 NPC", "🏰 Şehir", "🍺 Mekan", "🛡️ Lonca", "💎 Eşya", "⚡ Tanrı", "📖 Lore"]
             entities = [e for e in entities if e.entity_type != "monster"]
-        else:
-            filter_options = [
-                "Tümü", "⭐ Oyuncu", "🎭 NPC", "🐉 Canavar", "🏰 Şehir", "🍺 Mekan", "🛡️ Lonca", "💎 Eşya", "⚡ Tanrı", "📖 Lore"]        
+
+        filter_labels = {key: label for key, label, _ in visible_filters}
+        filter_preds = {key: pred for key, _, pred in visible_filters}
+
         selected_filter = st.pills(
             "Filtre",
-            options=filter_options,
-            default="Tümü",
+            options=[key for key, _, _ in visible_filters],
+            default="all",
+            format_func=lambda k: filter_labels[k],
             label_visibility="collapsed",
-            key="sb_entity_pills"
+            key="sb_entity_pills",
         )
+        if selected_filter in filter_preds:
+            entities = [e for e in entities if filter_preds[selected_filter](e)]
 
-        if selected_filter == "⭐ Oyuncu":
-            entities = [e for e in entities if e.is_player]
-        elif selected_filter == "🎭 NPC":
-            entities = [e for e in entities if e.entity_type == "character" and not e.is_player]
-        elif selected_filter == "🐉 Canavar":
-            entities = [e for e in entities if e.entity_type == "monster"]
-        elif selected_filter == "🏰 Şehir":
-            entities = [e for e in entities if e.entity_type == "location"]
-        elif selected_filter == "🍺 Mekan":
-            entities = [e for e in entities if e.entity_type == "district"]
-        elif selected_filter == "🛡️ Lonca":
-            entities = [e for e in entities if e.entity_type == "faction"]
-        elif selected_filter == "💎 Eşya":
-            entities = [e for e in entities if e.entity_type == "item"]
-        elif selected_filter == "⚡ Tanrı":
-            entities = [e for e in entities if e.entity_type == "god"]
-        elif selected_filter == "📖 Lore":
-            entities = [e for e in entities if e.entity_type == "lore"]
-
-        st.caption(f"Toplam: **{len(entities)}** kayıt")
+        st.caption(f"Toplam: **{len(entities)}** kart")
 
         for e in sorted(entities, key=lambda x: x.name):
-            icon = "⭐" if e.is_player else TYPE_ICONS.get(e.entity_type, "📄")
-            st.button(f"{icon} {e.name}", key=f"sb_{e.id}", on_click=goTo, args=(e.name,), width="stretch")
+            type_key = "player" if e.is_player else e.entity_type
+            icon = MATERIAL_ICONS.get(type_key, ":material/description:")
+            st.button(
+                e.name,
+                icon=icon,
+                key=f"sb_card_{type_key}_{e.id}",
+                on_click=goTo,
+                args=(e.name,),
+                width="stretch",
+            )
 
-        st.divider()
         if dm_mode:
-            st.button("➕ Yeni sayfa", on_click=goTo, args=("__new__",), width="stretch")
+            st.divider()
+            st.button("Yeni Kart Oluştur", icon=":material/add:", on_click=goTo, args=("__new__",), width="stretch")

@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine, Column, String, DateTime, ForeignKey,Boolean, Integer, Float, text
+from sqlalchemy import create_engine, event, Column, String, DateTime, ForeignKey,Boolean, Integer, Float, text
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 import uuid
 from datetime import datetime
@@ -38,10 +38,11 @@ def _run_migrations(engine):
             "ALTER TABLE characters ADD COLUMN speed VARCHAR DEFAULT '30 ft'",
             "ALTER TABLE characters ADD COLUMN stats_json VARCHAR DEFAULT ''",
             "ALTER TABLE characters ADD COLUMN spells_and_features TEXT DEFAULT ''",
+            "ALTER TABLE characters ADD COLUMN pouch_json TEXT DEFAULT '[]'", 
             "ALTER TABLE entities ADD COLUMN secret_notes TEXT DEFAULT ''",
             "ALTER TABLE entities ADD COLUMN is_secret BOOLEAN DEFAULT 0",
             "ALTER TABLE entities ADD COLUMN player_content_md TEXT DEFAULT ''",
-            "ALTER TABLE entities ADD COLUMN player_visibility_json VARCHAR DEFAULT ''"
+            "ALTER TABLE entities ADD COLUMN player_visibility_json VARCHAR DEFAULT ''",
         ]
         for query in migrations:
             try:
@@ -57,6 +58,15 @@ def get_engine(universe_name: str = None):
     if u_name not in _ENGINES:
         db_path, _ = get_universe_dirs(u_name)
         engine = create_engine(f"sqlite:///{db_path}", echo=False)
+
+        @event.listens_for(engine, "connect")
+        def _set_sqlite_pragmas(dbapi_conn, _):
+            cur = dbapi_conn.cursor()
+            cur.execute("PRAGMA journal_mode=WAL")
+            cur.execute("PRAGMA synchronous=NORMAL")
+            cur.execute("PRAGMA busy_timeout=5000")
+            cur.close()
+
         Base.metadata.create_all(engine)
         _run_migrations(engine)
         _ENGINES[u_name] = engine
@@ -138,6 +148,7 @@ class Character(Base):
     speed = Column(String, default="30 ft")
     stats_json = Column(String, default='{"STR":10,"DEX":10,"CON":10,"INT":10,"WIS":10,"CHA":10}')
     spells_and_features = Column(String, default="")
+    pouch_json = Column(String,default="[]")
 
 class Item(Base):
     __tablename__= "items"
@@ -258,3 +269,20 @@ class SessionLog(Base):
     is_published = Column(Boolean, default=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
+class Material(Base):
+    __tablename__ = "materials"
+
+    id = Column(String,primary_key=True,default=lambda:str(uuid.uuid4()))
+    name = Column(String, nullable=False)
+    category = Column(String, default="Genel")
+    unit = Column(String, default="adet")
+    description = Column(String, default="")
+
+class AudioState(Base):
+    __tablename__ = "audio_state"
+
+    id = Column(Integer, primary_key=True, default=1) 
+    is_playing = Column(Boolean,default=False)
+    track_path = Column(String,default="")
+    updated_at = Column(String, default="")
+    

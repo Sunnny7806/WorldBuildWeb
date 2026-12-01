@@ -1,5 +1,3 @@
-import json
-
 SRD_MONSTERS = [
     {
         "name": "Goblin",

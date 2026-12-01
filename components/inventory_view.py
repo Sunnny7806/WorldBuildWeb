@@ -28,15 +28,16 @@ def render_item_transfer(entity):
     st.divider()
     if dm_mode:
         with st.expander("🔄 Eşyanın Sahibini veya Bulunduğu Yeri Değiştir"):
-            all_chars = [e for e in WorldManager.get_all_entities() if e.entity_type == "character"]
-            all_districts = [e for e in WorldManager.get_all_entities() if e.entity_type == "district"]
+            summaries = WorldManager.get_entity_summaries(include_secret=True)
+            all_chars = [e for e in summaries if e.entity_type == "character"]
+            all_districts = [e for e in summaries if e.entity_type == "district"]
 
             # Mevcut sahibin ve mekanın seçili gelmesi için indeks bulma
-            cur_owner = WorldManager.getEntityById(entity.item.owner_id) if entity.item.owner_id else None
+            cur_owner = next((x for x in all_chars if x.id == entity.item.owner_id), None)
             owner_opts = [None] + all_chars
             owner_idx = owner_opts.index(cur_owner) if cur_owner in owner_opts else 0
 
-            cur_loc = WorldManager.getEntityById(entity.item.location_id) if entity.item.location_id else None
+            cur_loc = next((x for x in all_districts if x.id == entity.item.location_id), None)
             loc_opts = [None] + all_districts
             loc_idx = loc_opts.index(cur_loc) if cur_loc in loc_opts else 0
 
@@ -56,7 +57,7 @@ def render_item_transfer(entity):
                 key=f"sel_place_{entity.id}"
             )
 
-            if st.button("💾 Sahiplik / Konum Bilgisini Güncelle", key=f"btn_upd_item_{entity.id}", type="primary", use_container_width=True):
+            if st.button("💾 Sahiplik / Konum Bilgisini Güncelle", key=f"btn_upd_item_{entity.id}", type="primary", width="stretch"):
                 o_id = new_owner.id if new_owner else None
                 l_id = new_place.id if new_place else None
                 WorldManager.updateEntity(entity.id, owner_id=o_id, location_id=l_id)

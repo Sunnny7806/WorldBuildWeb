@@ -50,5 +50,5 @@ class BacklinkManager:
     @staticmethod
     def syncAll():
         """Var olan tüm sayfaların linklerini baştan hesaplar."""
-        for e in WorldManager.get_all_entities():
+        for e in WorldManager.get_entity_summaries(include_secret=True):
             BacklinkManager.syncLinks(e.id)

@@ -4,13 +4,18 @@ import uuid
 import streamlit as st
 from worldManager import WorldManager
 from utils.dice import get_modifier, format_modifier
-from utils.constants import is_dm_mode,is_visible
 
 def render_monster_stat_block(entity):
     """Canavar (Monster) Stat Bloğunu ve DM Encounter'a sahneleme butonunu render eder."""
     m = entity.monster
     if not m:
         return
+
+    raw_acts = m.actions_json or "[]"
+    try:
+        acts = json.loads(raw_acts) if raw_acts else []
+    except Exception:
+        acts = []
 
     st.divider()
     st.subheader("🐉 Canavar Stat Bloğu")
@@ -22,7 +27,7 @@ def render_monster_stat_block(entity):
     mb3.metric("Maks Can (HP)", f"{m.hp_max or 10} HP")
 
     with mb4:
-        if st.button("⚔️ Sahneye Sür (DM Karşılaşmasına Ekle)", type="primary", use_container_width=True, key=f"stage_from_page_{entity.id}"):
+        if st.button("⚔️ Sahneye Sür (DM Karşılaşmasına Ekle)", type="primary", width="stretch", key=f"stage_from_page_{entity.id}"):
             enc = WorldManager.get_encounter()
 
             dex_mod = 0
@@ -31,12 +36,6 @@ def render_monster_stat_block(entity):
                 dex_mod = get_modifier(int(s_dict.get("DEX", 10)))
             except Exception:
                 dex_mod = 0
-
-            raw_acts = m.actions_json or "[]"
-            try:
-                act_list = json.loads(raw_acts) if raw_acts else []
-            except Exception:
-                act_list = []
 
             enc["combatants"].append({
                 "id": str(uuid.uuid4())[:8],
@@ -49,7 +48,7 @@ def render_monster_stat_block(entity):
                 "hp_max": m.hp_max or 10,
                 "speed": m.speed or "30 ft",
                 "stats": m.stats_json,
-                "actions": act_list,
+                "actions": acts,
                 "traits": m.traits
             })
             enc["is_active"] = True
@@ -84,12 +83,6 @@ def render_monster_stat_block(entity):
                 )
 
     # 3. Saldırılar (Actions)
-    raw_acts = m.actions_json or "[]"
-    try:
-        acts = json.loads(raw_acts) if raw_acts else []
-    except Exception:
-        acts = []
-
     if acts:
         st.markdown("##### ⚔️ Eylemler & Saldırılar")
         for a in acts:

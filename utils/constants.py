@@ -15,8 +15,6 @@ def get_upload_dir() ->str:
     _, upload_dir = get_universe_dirs(get_active_universe())
     return upload_dir
 
-os.makedirs(get_upload_dir(), exist_ok=True)
-
 # İkonlar ve Regex
 LINK_RE = re.compile(r'\[([^\[\]|]+)(?:\|([^\[\]]+))?\]')
 TYPE_ICONS = {
@@ -30,6 +28,29 @@ TYPE_ICONS = {
     "lore": "📖"
 }
 
+MATERIAL_ICONS = {
+    "player": ":material/star:",
+    "character": ":material/person:",
+    "item": ":material/diamond:",
+    "location": ":material/castle:",
+    "god": ":material/bolt:",
+    "district": ":material/storefront:",
+    "faction": ":material/shield:",
+    "monster": ":material/skull:",
+    "lore": ":material/menu_book:",
+}
+
+TYPE_LABELS = {
+    "character": "Karakter",
+    "item": "Eşya",
+    "location": "Şehir",
+    "god": "Tanrı",
+    "district": "Mekan",
+    "faction": "Lonca",
+    "monster": "Canavar",
+    "lore": "Lore",
+}
+
 DM_PIN = "1234"
 def is_dm_mode() -> bool:
     return st.session_state.get("is_dm",False)
@@ -41,23 +62,37 @@ def is_visible(entity) -> bool:
 
 def goTo(name: str):
     """Belirtilen entity adına sahip sayfaya yönlendirir."""
+    if not name or name == "__home__":
+        st.query_params.pop("page", None)
+        return
     st.query_params["page"] = name
 
 
-def renderLinks(text: str, aliases_map: set) -> str:
-    """[Viladimir] veya [Viladimir|Varis] metinlerini tıklanabilir bağlantılara çevirir."""
+def renderLinks(text: str, aliases_map: dict) -> str:
+    """[Viladimir] veya [Viladimir|Varis] metinlerini aktif evreni koruyan tıklanabilir bağlantılara çevirir."""
+    from database import get_active_universe
+    active_u = get_active_universe()
+    theme_mode = st.session_state.get("theme_mode", "parchment")
+
     def replace(match):
         target = match.group(1).strip()
         label = match.group(2) or target
         asil_isim = aliases_map.get(target.lower())
         if asil_isim:
-            return f'<a href="?page={quote(asil_isim.name)}" target="_self">{label}</a>'
+            href = f'?page={quote(asil_isim.name)}'
+            if active_u:
+                href += f'&u={quote(active_u)}'
+            if theme_mode == "dark":
+                href += '&theme=dark'
+            return f'<a href="{href}" target="_self">{label}</a>'
         return label
     return LINK_RE.sub(replace, text)
 
 
 def getDetails(entity) -> dict:
     """Entity'nin türüne göre detay bilgilerini sözlük olarak döner."""
+    from worldManager import WorldManager
+
     if entity.character:
         c = entity.character
         details = {
@@ -71,26 +106,20 @@ def getDetails(entity) -> dict:
         }
         if getattr(c, 'is_player', False) and getattr(c, 'player_name', ''):
             details["Oynayan"] = c.player_name
-        if c.faction_id:
-            from worldManager import WorldManager
-            f_ent = WorldManager.getEntityById(c.faction_id)
-            if f_ent and is_visible(f_ent):
-                details["Bağlı Olduğu Lonca"] = f"{f_ent.name} ({c.faction_role})" if c.faction_role else f_ent.name
+        f_ent = WorldManager.get_summary_by_id(c.faction_id)
+        if f_ent and is_visible(f_ent):
+            details["Bağlı Olduğu Lonca"] = f"{f_ent.name} ({c.faction_role})" if c.faction_role else f_ent.name
         return details
     
     if entity.item:
         i = entity.item
         details = {"Tür": i.item_type, "Nadirlik": i.rarity, "Değer": i.value, "Özellik": i.specialS}
-        if i.owner_id:
-            from worldManager import WorldManager
-            owner = WorldManager.getEntityById(i.owner_id)
-            if owner and is_visible(owner):
-                details["Sahibi"] = owner.name
-        if i.location_id:
-            from worldManager import WorldManager
-            loc = WorldManager.getEntityById(i.location_id)
-            if loc and is_visible(loc):
-                details["Bulunduğu Yer"] = loc.name
+        owner = WorldManager.get_summary_by_id(i.owner_id)
+        if owner and is_visible(owner):
+            details["Sahibi"] = owner.name
+        loc = WorldManager.get_summary_by_id(i.location_id)
+        if loc and is_visible(loc):
+            details["Bulunduğu Yer"] = loc.name
         return details
     
     if entity.location:
@@ -104,11 +133,9 @@ def getDetails(entity) -> dict:
     if entity.district:
         d = entity.district
         details = {"Mekan Türü": d.district_type, "Sahibi/Lideri": d.ruler_or_owner}
-        if d.parent_location_id:
-            from worldManager import WorldManager
-            parent = WorldManager.getEntityById(d.parent_location_id)
-            if parent and is_visible(parent):
-                details["Bağlı Olduğu Şehir"] = parent.name
+        parent = WorldManager.get_summary_by_id(d.parent_location_id)
+        if parent and is_visible(parent):
+            details["Bağlı Olduğu Şehir"] = parent.name
         return details
     
     if entity.faction:

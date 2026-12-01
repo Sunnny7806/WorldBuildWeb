@@ -1,8 +1,10 @@
 import copy
 import json
+import time
+import threading
 from types import SimpleNamespace
 import streamlit as st
-from database import SessionLocal, get_db, get_active_universe, Entity, Character, Item, Location, EntityLink, God, District, MapPin, Faction, Monster, Lore, EncounterState, SessionLog
+from database import get_db, get_active_universe, Entity, Character, Item, Location, EntityLink, God, District,MapPin, Faction, Monster, Lore, EncounterState, SessionLog, Material, AudioState
 from sqlalchemy.orm import joinedload
 # Tüm alt tabloları tek seferde yüklemek için merkezi ilişki listesi:
 ENTITY_LOAD_OPTIONS = [
@@ -15,6 +17,7 @@ ENTITY_LOAD_OPTIONS = [
     joinedload(Entity.monster),
     joinedload(Entity.lore)
 ]
+
 DEFAULT_VISIBILITY_FLAGS = {
     "show_content": False,
     "show_details": False,
@@ -52,12 +55,13 @@ def _cached_entity_summaries(universe_name: str) -> list[dict]:
             }
             for r in rows
         ]
+
 @st.cache_data(ttl=300, show_spinner=False)
 def _cached_session(universe_name:str, include_unpublished:bool) -> list[dict]:
     with get_db(universe_name) as db:
         query = db.query(SessionLog)
         if not include_unpublished:
-            query = db.query(SessionLog).filter(SessionLog.is_published == True)
+            query = query.filter(SessionLog.is_published == True)
         rows = query.order_by(SessionLog.session_number.asc(),SessionLog.created_at.asc()).all()
         return [
             {
@@ -92,7 +96,6 @@ def _cached_map_pins(universe_name: str, map_type: str, location_id: str | None,
             for p, e in query.all()
         ]
 
-
 @st.cache_data(ttl=300, show_spinner=False)
 def _cached_encounter(universe_name: str) -> dict:
     """Aktif savaş durumunu önbellekten okur."""
@@ -109,7 +112,6 @@ def _cached_encounter(universe_name: str) -> dict:
             "last_roll": encounter.last_roll or "",
         }
 
-
 @st.cache_data(ttl=300, show_spinner=False)
 def _cached_backlinks(universe_name: str, entity_id: str) -> list[dict]:
     """Bir sayfaya verilen backlink özetlerini önbellekler."""
@@ -125,9 +127,30 @@ def _cached_backlinks(universe_name: str, entity_id: str) -> list[dict]:
             for r in rows
         ]
 
+@st.cache_data(ttl=300, show_spinner=False)
+def _cached_materials(universe_name: str) -> list[dict]:
+    with get_db(universe_name) as db:
+        query = db.query(Material)
+        rows = query.order_by(Material.category.asc(),Material.name.asc()).all()
+        return [
+            {"id":f.id, "name":f.name, "category":f.category or "Genel", "unit":f.unit or "adet", "description":f.description or ""}
+            for f in rows
+        ]
 
+@st.cache_data(ttl=300, show_spinner=False)
+def _cached_audio_state(universe_name: str) -> dict:
+    with get_db(universe_name) as db:
+        row = db.query(AudioState).filter(AudioState.id == 1).first()
+        if not row:
+            return {"is_playing":False, "track_path": "", "updated_at": ""}
+        else:
+            return {"is_playing":bool(row.is_playing), "track_path": row.track_path or "", "updated_at": row.updated_at or ""}
+
+@st.cache_resource
+def _get_roll_store() -> dict:
+    return {"lock": threading.Lock(), "roll": None}
+    
 #EKLEME ÇIKARTMA GİBİ BİR ÇOK FONKSİYONU BARINDIRAN BACKEND İN BULUNDUĞU KOD.
-
 
 class WorldManager:
     @staticmethod
@@ -138,6 +161,8 @@ class WorldManager:
         _cached_encounter.clear()
         _cached_backlinks.clear()
         _cached_session.clear()
+        _cached_audio_state.clear()
+        _cached_materials.clear()
     # ==========================================
     # 1. OLUŞTURMA İŞLEMLERİ (CREATE)
     # ==========================================
@@ -305,6 +330,16 @@ class WorldManager:
         return items
 
     @staticmethod
+    def get_summary_by_id(entity_id: str):
+        """Önbellekli özet listeden ID ile hızlı varlık özeti döner."""
+        if not entity_id:
+            return None
+        return next(
+            (e for e in WorldManager.get_entity_summaries(include_secret=True) if e.id == entity_id),
+            None,
+        )
+
+    @staticmethod
     def search_summaries(keyword: str, include_secret: bool = True):
         """Önbellekli özet listede isim ve takma ad araması yapar."""
         items = WorldManager.get_entity_summaries(include_secret=include_secret)
@@ -414,6 +449,12 @@ class WorldManager:
         """Tüm canavarları döner."""
         with get_db() as db:
             return db.query(Entity).options(*ENTITY_LOAD_OPTIONS).filter(Entity.entity_type == "monster").all()
+
+    @staticmethod
+    def get_all_items():
+        """Tüm eşyaları yalnızca Item tablosuyla birlikte hızlıca döner."""
+        with get_db() as db:
+            return db.query(Entity).options(joinedload(Entity.item)).filter(Entity.entity_type == "item").all()
 
     @staticmethod
     def import_srd_monster(monster_data: dict):
@@ -667,3 +708,164 @@ class WorldManager:
                 elif not e.has_player_info: locked_list.append(e)
         return {"secret":secret_list, "locked_details": locked_list}
 
+    # ==========================================
+    # 7. MATERYAL KATALOĞU, MÜZİK, ZAR KAYDI
+    # ==========================================
+
+    @staticmethod
+    def get_materials():
+        rows = _cached_materials(get_active_universe())
+        return [SimpleNamespace(**r) for r in rows]
+
+    @staticmethod
+    def create_material(name:str, category:str = "Genel", unit:str = "adet", description:str = ""):
+        with get_db() as db:
+            material = Material(name=name.strip(), category=category.strip() or "Genel", unit=unit.strip() or "adet",description=description.strip())
+            db.add(material)
+            db.flush()
+            db.refresh(material)
+            WorldManager.clear_cache()
+            return material
+
+    @staticmethod
+    def delete_material(material_id:str) -> bool:
+        with get_db() as db:
+            material = db.query(Material).filter(Material.id == material_id).first()
+            if not material:
+                return False
+            db.delete(material)
+            WorldManager.clear_cache()
+            return True
+
+    @staticmethod
+    def get_audio_state():
+        row = _cached_audio_state(get_active_universe())
+        return SimpleNamespace(**row)
+
+    @staticmethod
+    def save_audio_state(is_playing:bool, track_path:str= ""):
+        with get_db() as db:
+            row = db.query(AudioState).filter(AudioState.id == 1).first()
+            if not row:
+                row = AudioState(id=1)
+                db.add(row)
+            row.is_playing = is_playing
+            row.track_path = track_path
+            row.updated_at = str(time.time())
+            db.flush()
+            db.refresh(row)
+            WorldManager.clear_cache()
+            return row
+
+    @staticmethod
+    def set_last_global_roll(roller:str, dice_expr:str, rolls: list[int], total:int, is_nat20:bool=False, is_nat1:bool=False):
+        store = _get_roll_store()
+        with store["lock"]:
+            store["roll"] = {"id":f"{time.time():.6f}", "roller":roller, "dice_expr":dice_expr, 
+                             "rolls":list(rolls), "total":total, "is_nat20":is_nat20, "is_nat1":is_nat1}
+        return store
+
+    @staticmethod
+    def get_last_global_roll():
+        store = _get_roll_store()
+        with store["lock"]:
+            if store["roll"]:
+                return dict(store["roll"])
+            return None
+
+    @staticmethod
+    def _parse_pouch_json(raw: str) -> list[dict]:
+        """Karakter kesesi JSON metnini geçerli {material_id, qty} listesine dönüştürür."""
+        if not raw:
+            return []
+        try:
+            parsed = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            return []
+        if not isinstance(parsed, list):
+            return []
+
+        result = []
+        for entry in parsed:
+            if not isinstance(entry, dict):
+                continue
+            mat_id = entry.get("material_id")
+            if not mat_id:
+                continue
+            try:
+                qty = int(entry.get("qty", 0))
+            except (ValueError, TypeError):
+                continue
+            if qty > 0:
+                result.append({"material_id": mat_id, "qty": qty})
+        return result
+
+    @staticmethod
+    def get_character_pouch(character_id: str):
+        """Karakterin kesesindeki materyalleri DM kataloğuyla eşleştirerek döner."""
+        with get_db() as db:
+            char = db.query(Character).filter(Character.entity_id == character_id).first()
+            if not char:
+                return []
+            raw_items = WorldManager._parse_pouch_json(char.pouch_json)
+        if not raw_items:
+            return []
+
+        catalog = {m.id: m for m in WorldManager.get_materials()}
+        pouch_items = []
+        for item in raw_items:
+            mat = catalog.get(item["material_id"])
+            if not mat:
+                continue
+            pouch_items.append(SimpleNamespace(
+                material_id=mat.id,
+                name=mat.name,
+                category=mat.category,
+                unit=mat.unit,
+                description=mat.description,
+                qty=item["qty"],
+            ))
+        return sorted(pouch_items, key=lambda x: (x.category.lower(), x.name.lower()))
+
+    @staticmethod
+    def add_or_update_pouch_item(character_id: str, material_id: str, qty: int) -> bool:
+        """Karakter kesesindeki materyal adetini ayarlar; 0 veya altına düşerse keseden çıkarır."""
+        if not material_id:
+            return False
+        qty = int(qty)
+        with get_db() as db:
+            if qty > 0:
+                material = db.query(Material).filter(Material.id == material_id).first()
+                if not material:
+                    return False
+            char = db.query(Character).filter(Character.entity_id == character_id).first()
+            if not char:
+                return False
+
+            items = [
+                entry for entry in WorldManager._parse_pouch_json(char.pouch_json)
+                if entry["material_id"] != material_id
+            ]
+            if qty > 0:
+                items.append({"material_id": material_id, "qty": qty})
+            char.pouch_json = json.dumps(items, ensure_ascii=False)
+            db.flush()
+        WorldManager.clear_cache()
+        return True
+
+    @staticmethod
+    def adjust_pouch_qty(character_id: str, material_id: str, delta: int) -> bool:
+        """Karakter kesesindeki materyal adetini delta kadar artırır veya azaltır."""
+        current_qty = next(
+            (p.qty for p in WorldManager.get_character_pouch(character_id) if p.material_id == material_id),
+            0,
+        )
+        new_qty = current_qty + int(delta)
+        if current_qty == 0 and new_qty <= 0:
+            return False
+        return WorldManager.add_or_update_pouch_item(character_id, material_id, new_qty)
+
+    @staticmethod
+    def remove_pouch_item(character_id: str, material_id: str) -> bool:
+        """Materyali karakter kesesinden tamamen kaldırır."""
+        return WorldManager.add_or_update_pouch_item(character_id, material_id, 0)

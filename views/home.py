@@ -1,8 +1,10 @@
 import os
 import streamlit as st
+from database import get_active_universe
 from worldManager import WorldManager
-from utils.constants import TYPE_ICONS, get_upload_dir, is_dm_mode
+from utils.constants import MATERIAL_ICONS, TYPE_LABELS, get_upload_dir, is_dm_mode
 from utils.media import getWorldMapPath, saveWorldMap
+from utils.theme import render_page_header
 from components.map import interactiveMap
 
 
@@ -10,19 +12,27 @@ from components.map import interactiveMap
 
 
 def render_home_view():
-    dm_mode = is_dm_mode()
     """Ana sayfayı (Sayaçlar, Dünya Haritası ve Pin Yönetimi) çizer."""
-    st.title("📜 RPG Wiki")
-    st.write("Soldan bir sayfa seçebilir ya da dünya haritasından şehirlere gidebilirsiniz.")
+    dm_mode = is_dm_mode()
+    render_page_header(
+        f"{get_active_universe()} — RPG Wiki",
+        subtitle="Soldan bir sayfa seçebilir ya da dünya haritasından şehirlere gidebilirsiniz.",
+        page_key="home",
+    )
 
     allEntities = WorldManager.get_entity_summaries(include_secret=dm_mode)
-    visible_types = {t: icon for t, icon in TYPE_ICONS.items() if dm_mode or t != "monster"}
+    visible_types = [t for t in TYPE_LABELS if dm_mode or t != "monster"]
     cols = st.columns(len(visible_types))
-    for col, (t, icon) in zip(cols, visible_types.items()):
-        col.metric(f"{icon} {t.capitalize()}", sum(1 for e in allEntities if e.entity_type == t))
+    for col, t in zip(cols, visible_types):
+        col.metric(
+            TYPE_LABELS[t],
+            sum(1 for e in allEntities if e.entity_type == t),
+            icon=MATERIAL_ICONS.get(t),
+            border=True,
+        )
 
     st.divider()
-    st.subheader("🗺️ Bilinen Dünya Haritası")
+    st.subheader(":material/map: Bilinen Dünya Haritası")
 
     upload_dir = get_upload_dir()
     world_map_path = getWorldMapPath(upload_dir)
@@ -54,7 +64,7 @@ def render_home_view():
                     selected_city = col_c1.selectbox("Bu noktaya hangi şehir yerleştirilsin?", options=all_cities, format_func=lambda x: x.name, key="sel_exist_city")
                     custom_lbl = col_c1.text_input("Özel Etiket (İsteğe bağlı)", value="", key="lbl_exist_city")
 
-                    if col_c2.button("📌 Pini Buraya Kaydet", key="btn_save_exist_city", use_container_width=True):
+                    if col_c2.button("📌 Pini Buraya Kaydet", key="btn_save_exist_city", width="stretch"):
                         WorldManager.add_map_pin(
                             map_type="world",
                             target_entity_id=selected_city.id,
@@ -75,7 +85,7 @@ def render_home_view():
                 new_climate = nc4.text_input("İklim (İsteğe bağlı)", key="new_city_climate", placeholder="Örn: Soğuk, Dağlık")
 
                 btn_col1, btn_col2 = st.columns([2, 1])
-                if btn_col1.button("🚀 Şehri Oluştur ve Pini Yerleştir", key="btn_quick_create_city", type="primary", use_container_width=True):
+                if btn_col1.button("🚀 Şehri Oluştur ve Pini Yerleştir", key="btn_quick_create_city", type="primary", width="stretch"):
                     new_city_name = new_city_name.strip()
                     if not new_city_name:
                         st.error("Lütfen bir şehir adı girin.")
@@ -102,7 +112,7 @@ def render_home_view():
                             st.session_state.pop(WORLD_PENDING, None)
                             st.rerun()
 
-                if btn_col2.button("❌ İptal", key="btn_cancel_quick_city", use_container_width=True):
+                if btn_col2.button("❌ İptal", key="btn_cancel_quick_city", width="stretch"):
                     st.session_state.pop(WORLD_PENDING, None)
                     st.rerun()
 

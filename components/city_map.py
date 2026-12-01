@@ -42,7 +42,7 @@ def render_city_map(entity):
                     dc1, dc2 = st.columns([3, 1])
                     sel_dist = dc1.selectbox("Mekan Seçin:", options=city_districts, format_func=lambda x: x.name, key="sel_exist_dist")
                     dlbl = dc1.text_input("Özel Etiket (İsteğe bağlı)", key="lbl_exist_dist")
-                    if dc2.button("📌 Pini Kaydet", key="btn_save_exist_dist", use_container_width=True):
+                    if dc2.button("📌 Pini Kaydet", key="btn_save_exist_dist", width="stretch"):
                         WorldManager.add_map_pin(
                             map_type="location",
                             location_id=entity.id,
@@ -62,7 +62,7 @@ def render_city_map(entity):
                 new_dist_owner = st.text_input("Sahibi / İşletmecisi (İsteğe bağlı)", key="new_dist_owner", placeholder="Örn: Barmen Bob")
 
                 dbtn1, dbtn2 = st.columns([2, 1])
-                if dbtn1.button("🚀 Mekanı Oluştur ve Pini Yerleştir", key="btn_quick_create_dist", type="primary", use_container_width=True):
+                if dbtn1.button("🚀 Mekanı Oluştur ve Pini Yerleştir", key="btn_quick_create_dist", type="primary", width="stretch"):
                     new_dist_name = new_dist_name.strip()
                     if not new_dist_name:
                         st.error("Lütfen bir mekan adı girin.")
@@ -91,7 +91,7 @@ def render_city_map(entity):
                         else:
                             st.error("Mekan oluşturulamadı!")
 
-                if dbtn2.button("❌ İptal", key="btn_cancel_quick_dist", use_container_width=True):
+                if dbtn2.button("❌ İptal", key="btn_cancel_quick_dist", width="stretch"):
                     st.session_state.pop(cityPendingKey, None)
                     st.rerun()
 

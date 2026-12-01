@@ -6,7 +6,7 @@ def render_player_combat_view():
     """Oyuncular için salt-okunur canlı savaş sırası (Canavar statları ve canı blurlu/sansürlü)."""
     top_l, top_r = st.columns([4, 1], vertical_alignment="center")
     top_l.title("⚔️ Canlı Savaş Panosu (İnisiyatif)")
-    if top_r.button("🔄 Durumu Yenile", use_container_width=True):
+    if top_r.button("🔄 Durumu Yenile", width="stretch"):
         st.rerun()
 
     st.caption("Tur sırasını buradan takip edebilirsiniz.")

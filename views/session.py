@@ -2,11 +2,15 @@ import streamlit as st
 from worldManager import WorldManager
 from linker import WikiLinker
 from utils.constants import goTo,is_dm_mode,is_visible,renderLinks
+from utils.theme import render_page_header
 
 def render_session_view():
     dm_mode = is_dm_mode()
-    st.title("📖 Oturum Günlüğü (Sessions)")
-    st.caption("Oynanan Sessionların Kayıtları")
+    render_page_header(
+        "Oturum Günlüğü (Sessions)",
+        subtitle="Oynanan oturumların kayıtları",
+        page_key="sessions",
+    )
     sessions = WorldManager.get_session(include_unpublished=dm_mode)
     if dm_mode:
         with st.expander("➕ Yeni Session Ekle"):
@@ -93,9 +97,3 @@ def render_session_view():
                     if st.button("🗑️ Session ı sil.", key=f"del_ses_{s.id}"):
                         WorldManager.delete_session(s.id)
                         st.rerun()
-
-
-
-
-
-

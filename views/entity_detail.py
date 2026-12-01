@@ -3,8 +3,9 @@ import json
 import streamlit as st
 from worldManager import WorldManager
 from backlinks import BacklinkManager, WikiLinker
-from utils.constants import TYPE_ICONS, goTo, renderLinks, getDetails,is_dm_mode,is_visible
+from utils.constants import MATERIAL_ICONS, goTo, renderLinks, getDetails, is_dm_mode, is_visible
 from utils.media import saveUploadedImage
+from utils.theme import render_entity_header
 
 
 # Modüler alt bileşenler
@@ -26,11 +27,7 @@ def render_entity_detail_view(name: str):
         return 
 
     vis = WorldManager.get_visibility_flags(entity)
-
-    icon = TYPE_ICONS.get(entity.entity_type, "📄")
-    st.title(f"{icon} {entity.name}")
-    if entity.aliases and(dm_mode or vis["show_details"]):
-        st.caption(f"Diğer adları: {entity.aliases}")
+    render_entity_header(entity, show_aliases=bool(dm_mode or vis["show_details"]))
 
     left, right = st.columns([2.5, 1])
 
@@ -38,7 +35,7 @@ def render_entity_detail_view(name: str):
     with right:
         img_path = getattr(entity, 'image_path', '')
         if img_path and os.path.exists(img_path):
-            st.image(img_path, use_container_width=True)
+            st.image(img_path, width="stretch")
             st.markdown("<hr style='margin: 10px 0;'>", unsafe_allow_html=True)
 
         if dm_mode or vis["show_details"]:
@@ -52,25 +49,25 @@ def render_entity_detail_view(name: str):
         if dm_mode or vis["show_connections"]:
             # Eğer bu bir District ise bağlı olduğu Şehir butonu:
             if entity.district and entity.district.parent_location_id:
-                parent_loc = WorldManager.getEntityById(entity.district.parent_location_id)
+                parent_loc = WorldManager.get_summary_by_id(entity.district.parent_location_id)
                 if parent_loc and is_visible(parent_loc):
-                    st.subheader("📍 Bağlı Olduğu Şehir")
-                    st.button(f"🏰 {parent_loc.name}", key="btn_parent_loc", on_click=goTo, args=(parent_loc.name,))
+                    st.subheader("Bağlı Olduğu Şehir")
+                    st.button(parent_loc.name, icon=MATERIAL_ICONS["location"], key="btn_parent_loc", on_click=goTo, args=(parent_loc.name,))
 
             # Eğer bu bir Karakter ise ve bir loncaya bağlıysa:
             if entity.character and entity.character.faction_id:
-                parent_faction = WorldManager.getEntityById(entity.character.faction_id)
+                parent_faction = WorldManager.get_summary_by_id(entity.character.faction_id)
                 if parent_faction and is_visible(parent_faction):
-                    st.subheader("🛡️ Bağlı Olduğu Lonca")
-                    st.button(f"🛡️ {parent_faction.name}", key="btn_char_faction", on_click=goTo, args=(parent_faction.name,), use_container_width=True)
+                    st.subheader("Bağlı Olduğu Lonca")
+                    st.button(parent_faction.name, icon=MATERIAL_ICONS["faction"], key="btn_char_faction", on_click=goTo, args=(parent_faction.name,), width="stretch")
 
             # Eğer bu bir Şehir ise içindeki mekanların butonları:
             if entity.location:
                 sub_districts = [d for d in WorldManager.getDistrictsOfLocation(entity.id) if is_visible(d)]
                 if sub_districts:
-                    st.subheader("🏘️ Bölgeler & Mekanlar")
+                    st.subheader("Bölgeler & Mekanlar")
                     for dist in sub_districts:
-                        st.button(f"🍺 {dist.name}", key=f"dist_{dist.id}", on_click=goTo, args=(dist.name,))
+                        st.button(dist.name, icon=MATERIAL_ICONS["district"], key=f"dist_{dist.id}", on_click=goTo, args=(dist.name,))
 
             st.subheader("Bu sayfaya bağlantılar")
             raw_backlinks = BacklinkManager.getBacklinks(entity.id)
@@ -184,5 +181,5 @@ def render_entity_detail_view(name: str):
                 st.warning("Bu işlem geri alınamaz.")
                 if st.button("Evet, sil", type="primary"):
                     WorldManager.deleteEntity(entity.id)
-                    st.query_params.clear()
+                    st.query_params.pop("page", None)
                     st.rerun()

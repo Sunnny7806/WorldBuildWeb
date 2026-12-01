@@ -28,7 +28,7 @@ def render_create_view():
             charClass = st.text_input("Sınıf")
             alignment = st.text_input("Yönelim")
 
-            all_faction = [e for e in WorldManager.get_all_entities() if e.entity_type == "faction"]
+            all_faction = [e for e in WorldManager.get_entity_summaries(include_secret=True) if e.entity_type == "faction"]
             selected_faction = st.selectbox(
                 "Bağlı Olduğu Lonca / Örgüt (İsteğe Bağlı)",
                 options= [None] + all_faction,
@@ -79,13 +79,13 @@ def render_create_view():
             value = st.text_input("Değer")
             specialS = st.text_input("Özel yetenek")
 
-            all_chars = [e for e in WorldManager.get_all_entities() if e.entity_type == "character"]
+            all_chars = [e for e in WorldManager.get_entity_summaries(include_secret=True) if e.entity_type == "character"]
             selected_owner = st.selectbox(
                 "Sahibi (Karakter - İsteğe bağlı)",
                 options=[None] + all_chars,
                 format_func=lambda x:"Sahipsiz" if x is None else x.name
             )
-            all_places = [e for e in WorldManager.get_all_entities() if e.entity_type in ["location","district"]]
+            all_places = [e for e in WorldManager.get_entity_summaries(include_secret=True) if e.entity_type in ["location","district"]]
             selected_place = st.selectbox(
                 "Bulunduğu Yer / Dükkan (İsteğe Bağlı)",
                 options=[None] + all_places,
@@ -104,7 +104,7 @@ def render_create_view():
             symbol = st.text_input("Kutsal Sembol")
 
         elif entityType == "district":
-            all_locs = [e for e in WorldManager.get_all_entities() if e.entity_type == "location"]
+            all_locs = [e for e in WorldManager.get_entity_summaries(include_secret=True) if e.entity_type == "location"]
             if not all_locs:
                 st.warning("⚠️ Henüz hiç şehir oluşturmadınız! Önce bir şehir oluşturmalısınız.")
                 selected_loc = None

@@ -17,7 +17,7 @@ def render_faction_view(entity):
         for m in members:
             mc1, mc2 = st.columns([3, 2], vertical_alignment="center")
             role_text = m.character.faction_role if m.character and m.character.faction_role else "Üye"
-            mc1.button(f"🧙 {m.name}", key=f"mem_{m.id}", on_click=goTo, args=(m.name,), use_container_width=True)
+            mc1.button(f"🧙 {m.name}", key=f"mem_{m.id}", on_click=goTo, args=(m.name,), width="stretch")
             mc2.caption(f"🎖️ {role_text}")
     else:
         st.info("Bu loncaya henüz kayıtlı bir üye yok.")
@@ -44,11 +44,11 @@ def render_faction_view(entity):
                     edited_roster.append({"name": p_name, "role": p_role})
 
                 btn_c1, btn_c2 = st.columns([3, 1])
-                if btn_c1.button("💾 Bu Kadroyu Loncaya Kaydet", key=f"save_roster_{entity.id}", type="primary", use_container_width=True):
+                if btn_c1.button("💾 Bu Kadroyu Loncaya Kaydet", key=f"save_roster_{entity.id}", type="primary", width="stretch"):
                     WorldManager.bulk_add_faction_members(entity.id, edited_roster)
                     st.session_state.pop(roster_key, None)
                     st.success("Kadro başarıyla loncaya eklendi!")
                     st.rerun()
-                if btn_c2.button("İptal", key=f"cancel_roster_{entity.id}", use_container_width=True):
+                if btn_c2.button("İptal", key=f"cancel_roster_{entity.id}", width="stretch"):
                     st.session_state.pop(roster_key, None)
                     st.rerun()
