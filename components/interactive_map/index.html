@@ -45,6 +45,9 @@
         white-space: nowrap;
     }
     .preview-pin .pin-label { background: #dc2626; border-color: #fca5a5; }
+    .secret-pin .pin-label { background: rgba(31, 24, 18, 0.92); color: #fde68a; border: 1px dashed #f59e0b; }
+    .active-pin { z-index: 60; transform: translate(-50%, -115%) scale(1.18); }
+    .active-pin .pin-label { border: 2px solid #f59e0b; box-shadow: 0 0 10px rgba(245, 158, 11, 0.55); }
 </style>
 </head>
 <body>
@@ -94,13 +97,21 @@
         pinsLayer.innerHTML = "";
 
         (args.pins || []).forEach(function (p) {
-            const el = makePin(p.icon, p.label);
+            const classes = [];
+            if (p.is_secret) classes.push("secret-pin");
+            if (args.selected_pin_id && p.id === args.selected_pin_id) classes.push("active-pin");
+            const labelText = p.is_secret ? ("🔒 " + p.label) : p.label;
+            const el = makePin(p.icon, labelText, classes.join(" "));
             el.style.left = p.x + "%";
             el.style.top = p.y + "%";
-            el.title = p.label;
+            el.title = labelText;
             el.addEventListener("click", function (ev) {
                 ev.stopPropagation();   // haritaya tıklama sayılmasın
-                setValue({ action: "goto", name: p.name });
+                if (p.name) {
+                    setValue({ action: "goto", name: p.name });
+                } else {
+                    setValue({ action: "select_pin", pin_id: p.id });
+                }
             });
             pinsLayer.appendChild(el);
         });

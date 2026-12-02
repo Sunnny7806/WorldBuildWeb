@@ -43,6 +43,13 @@ def _run_migrations(engine):
             "ALTER TABLE entities ADD COLUMN is_secret BOOLEAN DEFAULT 0",
             "ALTER TABLE entities ADD COLUMN player_content_md TEXT DEFAULT ''",
             "ALTER TABLE entities ADD COLUMN player_visibility_json VARCHAR DEFAULT ''",
+            "ALTER TABLE districts ADD COLUMN map_image_path VARCHAR DEFAULT ''",
+            "ALTER TABLE map_pins ADD COLUMN pin_kind VARCHAR DEFAULT 'entity'",
+            "ALTER TABLE map_pins ADD COLUMN note_text TEXT DEFAULT ''",
+            "ALTER TABLE map_pins ADD COLUMN image_path VARCHAR DEFAULT ''",
+            "ALTER TABLE map_pins ADD COLUMN is_secret BOOLEAN DEFAULT 0",
+            "ALTER TABLE timeline_events ADD COLUMN teaser VARCHAR DEFAULT ''",
+            "ALTER TABLE timeline_events ADD COLUMN linked_entity_id VARCHAR",
         ]
         for query in migrations:
             try:
@@ -51,6 +58,34 @@ def _run_migrations(engine):
             except Exception:
                 # Sütun zaten varsa SQLite hata verir; bunu güvenle görmezden geliyoruz.
                 pass
+
+        cols = conn.execute(text("PRAGMA table_info(map_pins)")).fetchall()
+        if any(c[1] == "target_entity_id" and c[3] == 1 for c in cols):
+            conn.execute(text("""
+            CREATE TABLE map_pins_new (
+                id VARCHAR PRIMARY KEY,
+                map_type VARCHAR NOT NULL,
+                location_id VARCHAR REFERENCES entities(id),
+                target_entity_id VARCHAR REFERENCES entities(id),
+                x FLOAT NOT NULL,
+                y FLOAT NOT NULL,
+                label VARCHAR DEFAULT '',
+                pin_kind VARCHAR DEFAULT 'entity',
+                note_text TEXT DEFAULT '',
+                image_path VARCHAR DEFAULT '',
+                is_secret BOOLEAN DEFAULT 0
+                )
+            """))
+            conn.execute(text("""
+                INSERT INTO map_pins_new
+                    (id, map_type, location_id, target_entity_id, x, y, label, pin_kind, note_text, image_path, is_secret)
+                SELECT
+                    id, map_type, location_id, target_entity_id, x, y, label, pin_kind, note_text, image_path, is_secret
+                FROM map_pins
+            """))
+            conn.execute(text("DROP TABLE map_pins"))
+            conn.execute(text("ALTER TABLE map_pins_new RENAME TO map_pins"))
+            conn.commit()
 
 def get_engine(universe_name: str = None):
     """Belirtilen evrenin veritabanı motorunu döner. Yoksa tabloları otomatik olarak oluşturur."""
@@ -189,6 +224,7 @@ class District(Base):
 
     district_type = Column(String)  # Türü (Örn: Bar/Taverna, Pazar, Askeri Bölge, Tapınak)
     ruler_or_owner = Column(String) # Sahibi / İşletmecisi / Lonca Başı
+    map_image_path = Column(String, default="")
     entity = relationship("Entity", foreign_keys=[entity_id], back_populates="district")
 
 class Faction(Base):
@@ -242,10 +278,15 @@ class MapPin(Base):
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     map_type = Column(String, nullable=False)  # "world" (dünya haritası) veya "location" (şehir haritası)
     location_id = Column(String, ForeignKey("entities.id"), nullable=True)  # Eğer şehir haritasıysa hangi şehrin haritası?
-    target_entity_id = Column(String, ForeignKey("entities.id"), nullable=False)  # Tıklanınca açılacak entity (Şehir veya Bar)
+    target_entity_id = Column(String, ForeignKey("entities.id"), nullable=True)  # Tıklanınca açılacak entity (Şehir veya Bar)
     x = Column(Float, nullable=False)  # Yüzde cinsinden X konumu (0 - 100)
     y = Column(Float, nullable=False)  # Yüzde cinsinden Y konumu (0 - 100)
     label = Column(String, default="") # Pin üzerinde görünecek isim
+    pin_kind = Column(String, default="entity")
+    note_text = Column(String, default="")
+    image_path = Column(String, default="")
+    is_secret = Column(Boolean, default=False)
+
 
 class EncounterState(Base):
     __tablename__ = "encounter_state"
@@ -285,4 +326,18 @@ class AudioState(Base):
     is_playing = Column(Boolean,default=False)
     track_path = Column(String,default="")
     updated_at = Column(String, default="")
-    
+
+class TimelineEvent(Base):
+    __tablename__ = "timeline_events"
+
+    id = Column(String, primary_key=True, default=lambda:str(uuid.uuid4()))
+    sort_order = Column(Integer, nullable=False, default=0)
+    date_label = Column(String, default="")
+    era = Column(String, default="")
+    title = Column(String, nullable=False)
+    teaser = Column(String, default="")
+    description = Column(String, default="")
+    dm_notes= Column(String, default="")
+    linked_entity_id = Column(String, ForeignKey("entities.id"), nullable=True)
+    is_secret = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)

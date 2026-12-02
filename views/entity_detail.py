@@ -14,6 +14,7 @@ from components.monster_stat_block import render_monster_stat_block
 from components.faction_view import render_faction_view
 from components.inventory_view import render_district_inventory, render_item_transfer
 from components.city_map import render_city_map
+from components.dungeon_map import render_district_map
 
 def render_entity_detail_view(name: str):
     """Bir varlığın detay sayfasını, düzenleme modunu ve ilgili alt bileşenlerini çizer."""
@@ -161,9 +162,10 @@ def render_entity_detail_view(name: str):
             if entity.character:
                 render_character_sheet(entity)
 
-            # 📦 Mekan/Dükkan Envanteri (Bulunan / Satılan Eşyalar)
+            # 📦 Mekan/Dükkan Envanteri (Bulunan / Satılan Eşyalar) & 🗺️ Tek Katlı Kat Planı / Zindan Haritası
             if entity.district:
                 render_district_inventory(entity)
+                render_district_map(entity)
 
             # 🔄 Eşya Sahipliği ve Mekan Yönetimi
             if entity.item:

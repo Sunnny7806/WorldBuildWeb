@@ -2,9 +2,11 @@ import copy
 import json
 import time
 import threading
+from sqlalchemy import or_
 from types import SimpleNamespace
 import streamlit as st
-from database import get_db, get_active_universe, Entity, Character, Item, Location, EntityLink, God, District,MapPin, Faction, Monster, Lore, EncounterState, SessionLog, Material, AudioState
+from database import get_db, get_active_universe, Entity, Character, Item, Location, EntityLink, God, District,MapPin, Faction, Monster, Lore, EncounterState, SessionLog, Material, AudioState, TimelineEvent
+from sqlalchemy import or_
 from sqlalchemy.orm import joinedload
 # Tüm alt tabloları tek seferde yüklemek için merkezi ilişki listesi:
 ENTITY_LOAD_OPTIONS = [
@@ -78,20 +80,59 @@ def _cached_session(universe_name:str, include_unpublished:bool) -> list[dict]:
         ]
 
 @st.cache_data(ttl=300, show_spinner=False)
-def _cached_map_pins(universe_name: str, map_type: str, location_id: str | None, include_secret: bool) -> list[tuple[dict, dict]]:
+def _cached_timeline_events(universe_name: str, include_secret: bool) -> list[dict]:
+    """Tarihsel zaman çizelgesi olaylarını kronolojik sırada önbellekler."""
+    with get_db(universe_name) as db:
+        query = db.query(TimelineEvent)
+        if not include_secret:
+            query = query.filter(TimelineEvent.is_secret.is_not(True))
+        rows = query.order_by(TimelineEvent.sort_order.asc(), TimelineEvent.created_at.asc()).all()
+        return [
+            {
+                "id": ev.id,
+                "sort_order": int(ev.sort_order or 0),
+                "date_label": ev.date_label or "",
+                "era": ev.era or "",
+                "title": ev.title,
+                "teaser": ev.teaser or "",
+                "description": ev.description or "",
+                "dm_notes": ev.dm_notes or "",
+                "linked_entity_id": ev.linked_entity_id,
+                "is_secret": bool(ev.is_secret),
+                "created_at": ev.created_at.isoformat() if ev.created_at else "",
+            }
+            for ev in rows
+        ]
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _cached_map_pins(universe_name: str, map_type: str, location_id: str | None, include_secret: bool) -> list[tuple[dict, dict | None]]:
     """Harita pinlerini düz veri olarak önbellekler."""
     with get_db(universe_name) as db:
-        query = db.query(MapPin, Entity).join(Entity, Entity.id == MapPin.target_entity_id)
+        query = db.query(MapPin, Entity).outerjoin(Entity, Entity.id == MapPin.target_entity_id)
         if not include_secret:
-            query = query.filter(Entity.is_secret.is_not(True))
+            query = query.filter(
+                MapPin.is_secret.is_not(True),
+                Entity.is_secret.is_not(True),
+                or_(Entity.id.is_(None), Entity.entity_type != "monster"),
+            )
         if map_type == "world":
             query = query.filter(MapPin.map_type == "world")
         else:
-            query = query.filter(MapPin.map_type == "location", MapPin.location_id == location_id)
+            query = query.filter(MapPin.map_type == map_type, MapPin.location_id == location_id)
         return [
             (
-                {"id": p.id, "x": p.x, "y": p.y, "label": p.label or ""},
-                {"name": e.name, "entity_type": e.entity_type},
+                {
+                    "id": p.id,
+                    "x": p.x,
+                    "y": p.y,
+                    "label": p.label or "",
+                    "pin_kind": p.pin_kind or "entity",
+                    "note_text": p.note_text or "",
+                    "image_path": p.image_path or "",
+                    "is_secret": bool(p.is_secret),
+                    "target_entity_id": p.target_entity_id,
+                },
+                {"name": e.name, "entity_type": e.entity_type, "is_secret": bool(e.is_secret)} if e else None,
             )
             for p, e in query.all()
         ]
@@ -161,8 +202,45 @@ class WorldManager:
         _cached_encounter.clear()
         _cached_backlinks.clear()
         _cached_session.clear()
+        _cached_timeline_events.clear()
         _cached_audio_state.clear()
         _cached_materials.clear()
+
+    @staticmethod
+    def _auto_link_fields(fields: dict, keys: tuple[str, ...]):
+        """Belirtilen metin alanlarına WikiLinker.autoLink uygular."""
+        from linker import WikiLinker
+        for key in keys:
+            if key in fields:
+                fields[key] = WikiLinker.autoLink(fields[key] or "")
+
+    @staticmethod
+    def _update_record(model_cls, record_id: str, link_fields: tuple[str, ...] = (), auto_link: bool = True, **fields):
+        """Verilen tablo kaydını günceller ve önbelleği temizler."""
+        if auto_link and link_fields:
+            WorldManager._auto_link_fields(fields, link_fields)
+        with get_db() as db:
+            row = db.query(model_cls).filter(model_cls.id == record_id).first()
+            if not row:
+                return None
+            for key, value in fields.items():
+                if hasattr(row, key):
+                    setattr(row, key, value)
+            db.flush()
+            db.refresh(row)
+            WorldManager.clear_cache()
+            return row
+
+    @staticmethod
+    def _delete_record(model_cls, record_id: str) -> bool:
+        """Verilen tablo kaydını siler ve önbelleği temizler."""
+        with get_db() as db:
+            row = db.query(model_cls).filter(model_cls.id == record_id).first()
+            if not row:
+                return False
+            db.delete(row)
+            WorldManager.clear_cache()
+            return True
     # ==========================================
     # 1. OLUŞTURMA İŞLEMLERİ (CREATE)
     # ==========================================
@@ -481,7 +559,6 @@ class WorldManager:
             content_md=f"# {m_name}\n\n**CR {monster_data.get('cr', '1')}** — {monster_data.get('size', 'Orta')} {monster_data.get('monster_type', 'Canavar')}\n\n{monster_data.get('traits', '')}"
         )
 
-
     @staticmethod
     def search(keyword: str, include_secret: bool = True):
         with get_db() as db:
@@ -537,6 +614,9 @@ class WorldManager:
             db.query(MapPin).filter(
                 (MapPin.target_entity_id == entity_id) | (MapPin.location_id == entity_id)
             ).delete()
+            db.query(TimelineEvent).filter(TimelineEvent.linked_entity_id == entity_id).update(
+                {"linked_entity_id": None}
+            )
 
             db.delete(entity)
             WorldManager.clear_cache()
@@ -547,7 +627,23 @@ class WorldManager:
     # ==========================================
 
     @staticmethod
-    def add_map_pin(map_type: str, target_entity_id: str, x: float, y: float, location_id: str = None, label: str = ""):
+    def add_map_pin(
+        map_type: str,
+        target_entity_id: str = None,
+        x: float = 0.0,
+        y: float = 0.0,
+        location_id: str = None,
+        label: str = "",
+        pin_kind: str = "entity",
+        note_text: str = "",
+        image_path: str = "",
+        is_secret: bool = False,
+        auto_link: bool = True,
+    ):
+        """Harita üzerine kart veya serbest oda/tuzak/bulmaca notu pini ekler."""
+        if auto_link and note_text:
+            from linker import WikiLinker
+            note_text = WikiLinker.autoLink(note_text)
         with get_db() as db:
             pin = MapPin(
                 map_type=map_type,
@@ -555,7 +651,11 @@ class WorldManager:
                 location_id=location_id,
                 x=round(float(x), 2),
                 y=round(float(y), 2),
-                label=label
+                label=label,
+                pin_kind=pin_kind or ("entity" if target_entity_id else "room"),
+                note_text=note_text or "",
+                image_path=image_path or "",
+                is_secret=bool(is_secret),
             )
             db.add(pin)
             db.flush()
@@ -566,17 +666,16 @@ class WorldManager:
     @staticmethod
     def get_map_pins(map_type: str, location_id: str = None, include_secret: bool = True):
         raw_pins = _cached_map_pins(get_active_universe(), map_type, location_id, include_secret)
-        return [(SimpleNamespace(**p), SimpleNamespace(**e)) for p, e in raw_pins]
+        return [(SimpleNamespace(**p), SimpleNamespace(**e) if e else None) for p, e in raw_pins]
+
+    @staticmethod
+    def update_map_pin(pin_id: str, auto_link: bool = True, **fields):
+        """Mevcut bir harita pininin notunu, türünü veya gizliliğini günceller."""
+        return WorldManager._update_record(MapPin, pin_id, link_fields=("note_text",), auto_link=auto_link, **fields)
 
     @staticmethod
     def delete_map_pin(pin_id: str):
-        with get_db() as db:
-            pin = db.query(MapPin).filter(MapPin.id == pin_id).first()
-            if pin:
-                db.delete(pin)
-                WorldManager.clear_cache()
-                return True
-            return False
+        return WorldManager._delete_record(MapPin, pin_id)
 
     @staticmethod
     def get_encounter():
@@ -630,31 +729,71 @@ class WorldManager:
 
     @staticmethod
     def update_session(session_id:str, auto_link:bool=True, **fields):
-        if auto_link:
-            from linker import WikiLinker
-            for key in ("summary_player", "dm_notes"):
-                if key in fields:
-                    fields[key] = WikiLinker.autoLink(fields[key] or "")
-        with get_db() as db:
-            session = db.query(SessionLog).filter(SessionLog.id == session_id).first()
-            if not session: return None
-            for key, value in fields.items():
-                if hasattr(session,key):
-                    setattr(session,key,value)
-            db.flush()
-            db.refresh(session)
-            WorldManager.clear_cache()
-            return session
+        return WorldManager._update_record(
+            SessionLog, session_id, link_fields=("summary_player", "dm_notes"), auto_link=auto_link, **fields
+        )
 
     @staticmethod
     def delete_session(session_id:str) -> bool:
+        return WorldManager._delete_record(SessionLog, session_id)
+
+    # ==========================================
+    # 5B. ZAMAN ÇİZELGESİ (TIMELINE EVENTS)
+    # ==========================================
+
+    @staticmethod
+    def get_timeline_events(include_secret: bool = True) -> list[SimpleNamespace]:
+        """Evren zaman çizelgesi olaylarını kronolojik sırada döner."""
+        rows = _cached_timeline_events(get_active_universe(), include_secret)
+        return [SimpleNamespace(**r) for r in rows]
+
+    @staticmethod
+    def create_timeline_event(
+        title: str,
+        date_label: str = "",
+        sort_order: int = 0,
+        era: str = "",
+        teaser: str = "",
+        description: str = "",
+        dm_notes: str = "",
+        linked_entity_id: str = None,
+        is_secret: bool = False,
+        auto_link: bool = True,
+    ):
+        """Zaman çizelgesine yeni bir tarihsel olay ekler."""
+        if auto_link:
+            from linker import WikiLinker
+            description = WikiLinker.autoLink(description or "")
+            dm_notes = WikiLinker.autoLink(dm_notes or "")
         with get_db() as db:
-            session = db.query(SessionLog).filter(SessionLog.id == session_id).first()
-            if not session:
-                return False
-            db.delete(session)
+            ev = TimelineEvent(
+                title=title,
+                date_label=date_label or "",
+                sort_order=int(sort_order or 0),
+                era=era or "",
+                teaser=teaser or "",
+                description=description or "",
+                dm_notes=dm_notes or "",
+                linked_entity_id=linked_entity_id or None,
+                is_secret=bool(is_secret),
+            )
+            db.add(ev)
+            db.flush()
+            db.refresh(ev)
             WorldManager.clear_cache()
-            return True
+            return ev
+
+    @staticmethod
+    def update_timeline_event(event_id: str, auto_link: bool = True, **fields):
+        """Mevcut bir zaman çizelgesi olayını günceller."""
+        return WorldManager._update_record(
+            TimelineEvent, event_id, link_fields=("description", "dm_notes"), auto_link=auto_link, **fields
+        )
+
+    @staticmethod
+    def delete_timeline_event(event_id: str) -> bool:
+        """Zaman çizelgesi olayını kalıcı olarak siler."""
+        return WorldManager._delete_record(TimelineEvent, event_id)
 
     # ==========================================
     # 6. KART İÇİ BİLGİ SİSİ
@@ -869,3 +1008,4 @@ class WorldManager:
     def remove_pouch_item(character_id: str, material_id: str) -> bool:
         """Materyali karakter kesesinden tamamen kaldırır."""
         return WorldManager.add_or_update_pouch_item(character_id, material_id, 0)
+

@@ -674,6 +674,40 @@ div[data-testid="stMetric"] {{
     color: {p["text_muted"]};
     margin-top: 3px;
 }}
+/* Zaman Çizelgesi detay başlık rozetleri */
+.rpg-tl-badges {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+}}
+.rpg-tl-pill {{
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    background: {p["accent_soft"]};
+    color: {p["accent"]};
+    border: 1px solid {p["border_main"]};
+}}
+.rpg-tl-pill-muted {{
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: {p["text_muted"]};
+    border: 1px solid {p["border_main"]};
+}}
+.rpg-tl-title {{
+    font-family: Georgia, "Palatino Linotype", "Book Antiqua", serif;
+    font-size: 1.14rem;
+    font-weight: 700;
+    color: {p["text_main"]};
+    margin-bottom: 4px;
+}}
 </style>
 """
 
@@ -779,3 +813,21 @@ def render_roll_toast(roll: dict, anim_name: str = "rpgToastCycleA"):
         f'</div>',
         unsafe_allow_html=True,
     )
+
+
+def render_timeline_card_header(
+    title: str,
+    date_label: str = "",
+    era: str = "",
+    extra_badge: str = "",
+):
+    """Zaman çizelgesi kartı içinde kaçışlı tarih, dönem rozeti ve başlığı çizer."""
+    pills = []
+    if date_label:
+        pills.append(f'<span class="rpg-tl-pill">{html.escape(date_label)}</span>')
+    if era:
+        pills.append(f'<span class="rpg-tl-pill-muted">{html.escape(era)}</span>')
+    if extra_badge:
+        pills.append(f'<span class="rpg-tl-pill-muted">{html.escape(extra_badge)}</span>')
+    pills_html = f'<div class="rpg-tl-badges">{"".join(pills)}</div>' if pills else ""
+    st.markdown(f'{pills_html}<div class="rpg-tl-title">{html.escape(title)}</div>', unsafe_allow_html=True)
