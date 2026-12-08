@@ -6,6 +6,7 @@ from worldManager import WorldManager
 from utils.constants import goTo,is_dm_mode
 from utils.monsters_srd import get_srd_monsters
 from utils.dice import get_modifier, roll_d20, roll_dice
+from utils.dnd_materials import filter_materials, tr_sort_key
 
 
 def _init_encounter_state():
@@ -399,28 +400,72 @@ def render_dm_screen():
 
     with tab_material:
         materials = WorldManager.get_materials()
-        with st.form("form_create_material",clear_on_submit=True):
-            mat_name = st.text_input("Materyalin adı",value="")
-            mat_cat = st.selectbox("Malzeme Türü",options=["Genel","Simya","Büyü Materyali","Üretim"])
-            mat_qty = st.text_input("Birim(adet, şişe, gram)",value="adet")
-            mat_desc = st.text_input("Materyal Açıklaması(İsteğe Bağlı)")
-            mat_submit = st.form_submit_button("Kaydet",type="primary")
-        if mat_submit:
-            mat_name = mat_name.strip()
-            if not mat_name: st.error("İsim boş bıraklamaz")
-            elif any(m.name.lower() == mat_name.lower() for m in materials):
-                st.warning("Bu isimde bir materyal zaten var")
+
+        m_act1, m_act2 = st.columns([2, 1], vertical_alignment="center")
+        m_act1.caption(f"Evrende kayıtlı toplam **{len(materials)}** materyal bulunuyor.")
+        if m_act2.button("✨ D&D 5e Büyü Materyallerini Yükle", key="btn_import_5e_mats", width="stretch"):
+            added, total = WorldManager.import_dnd_materials()
+            if added:
+                st.session_state["mat_import_msg"] = ("success", f"{added} yeni D&D 5e büyü materyali kataloğa eklendi (Toplam: {total}).")
             else:
-                WorldManager.create_material(name=mat_name, category=mat_cat, unit= mat_qty, description=mat_desc)
-                st.rerun()
-        if not materials: st.info("Bu evrende hiç materyal tanımlanmamış")
-        for m in materials:
-            with st.container(border=True):
-                c1, c2 = st.columns([4,1], vertical_alignment="center")
-                c1.markdown(f"**{m.name}** - ({m.unit})")
-                if m.description:
-                    c1.caption(f"{m.category} - {m.description}")
-                else:c1.caption(m.category)
-                if c2.button("Sil", key=f"del_mat_{m.id}", width="stretch"):
-                    WorldManager.delete_material(m.id)
+                st.session_state["mat_import_msg"] = ("info", "Tüm D&D 5e büyü materyalleri zaten katalogda mevcut.")
+            st.rerun()
+        import_msg = st.session_state.pop("mat_import_msg", None)
+        if import_msg:
+            getattr(st, import_msg[0])(import_msg[1])
+
+        with st.expander("➕ Yeni Materyal Ekle", expanded=(len(materials) < 5)):
+            with st.form("form_create_material", clear_on_submit=True):
+                mat_name = st.text_input("Materyalin adı", value="")
+                mat_cat = st.selectbox(
+                    "Malzeme Türü",
+                    options=[
+                        "Genel",
+                        "Simya",
+                        "Büyü Materyali",
+                        "Büyü Materyali (Değerli / Tüketilen)",
+                        "Büyü Materyali (Değerli / Kalıcı)",
+                        "Büyü Odağı (Focus & Kese)",
+                        "Büyü Materyali (Bedelsiz / Klasik)",
+                        "Üretim",
+                    ],
+                )
+                mat_qty = st.text_input("Birim(adet, şişe, gram)", value="adet")
+                mat_desc = st.text_input("Materyal Açıklaması(İsteğe Bağlı)")
+                mat_submit = st.form_submit_button("Kaydet", type="primary")
+            if mat_submit:
+                mat_name = mat_name.strip()
+                if not mat_name:
+                    st.error("İsim boş bıraklamaz")
+                elif any(m.name.lower() == mat_name.lower() for m in materials):
+                    st.warning("Bu isimde bir materyal zaten var")
+                else:
+                    WorldManager.create_material(name=mat_name, category=mat_cat, unit=mat_qty, description=mat_desc)
                     st.rerun()
+
+        if not materials:
+            st.info("Bu evrende hiç materyal tanımlanmamış")
+        else:
+            f1, f_btn, f2 = st.columns([2.2, 0.65, 1.2], vertical_alignment="bottom")
+            mat_query = f1.text_input(
+                "🔎 Materyal veya Büyü Ara",
+                placeholder="Örn: Elmas, 300 gp, Revivify, İnci, Focus...",
+                key="dm_mat_search",
+            )
+            f_btn.button("🔎 Ara", key="dm_mat_search_btn", width="stretch")
+            cats = sorted({m.category for m in materials if m.category}, key=tr_sort_key)
+            mat_cat_sel = f2.selectbox("Kategori Filtresi", options=["Tümü"] + cats, key="dm_mat_cat_filter")
+
+            filtered_mats = filter_materials(materials, mat_query, mat_cat_sel)
+            st.caption(f"Gösterilen: {len(filtered_mats)} / {len(materials)} (A–Z)")
+            for m in filtered_mats:
+                with st.container(border=True):
+                    c1, c2 = st.columns([4, 1], vertical_alignment="center")
+                    c1.markdown(f"**{m.name}** - ({m.unit})")
+                    if m.description:
+                        c1.caption(f"{m.category} - {m.description}")
+                    else:
+                        c1.caption(m.category)
+                    if c2.button("Sil", key=f"del_mat_{m.id}", width="stretch"):
+                        WorldManager.delete_material(m.id)
+                        st.rerun()

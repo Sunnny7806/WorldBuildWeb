@@ -31,6 +31,22 @@ def render_sidebar():
             st.session_state["is_dm"] = False
             st.query_params.pop("u", None)
             st.query_params.pop("page", None)
+            st.query_params.pop("focus", None)
+            st.query_params.pop("sid", None)
+            st.rerun()
+
+        current_page = st.query_params.get("page", "")
+        if st.button(
+            "Evren Atlası",
+            icon=":material/hub:",
+            key="sb_atlas_btn",
+            type="primary" if not current_page else "secondary",
+            help="İnteraktif ilişki ağı (Evren Atlası) ana sayfasına dön",
+            width="stretch",
+        ):
+            st.query_params.pop("page", None)
+            st.query_params.pop("focus", None)
+            st.query_params.pop("sid", None)
             st.rerun()
 
         c_m1, c_m2 = st.columns([1.7, 1], vertical_alignment="center")

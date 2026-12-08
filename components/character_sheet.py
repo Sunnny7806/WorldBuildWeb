@@ -3,6 +3,7 @@ import streamlit as st
 from worldManager import WorldManager
 from utils.constants import goTo, is_dm_mode, is_visible
 from utils.dice import get_modifier, format_modifier, roll_d20
+from utils.dnd_materials import filter_materials, tr_sort_key
 
 
 @st.fragment
@@ -164,7 +165,7 @@ def render_character_sheet(entity):
 
         st.divider()
         st.subheader("🧪 Bileşen ve Materyal Kesesi")
-        pouch = WorldManager.get_character_pouch(entity.id)
+        pouch = sorted(WorldManager.get_character_pouch(entity.id), key=lambda m: tr_sort_key(m.name))
         if not pouch:st.caption("Herhangi bir materyal mevcut değil.")
         else:
             for item in pouch:
@@ -185,9 +186,26 @@ def render_character_sheet(entity):
         catalog = WorldManager.get_materials()
         if not catalog: st.info("DM henüz bir materyal tanımlamamış.")
         else:
-            p1,p2,p3 = st.columns([3,1,1.3],vertical_alignment="bottom")
-            chosen = p1.selectbox("Materyal", catalog, format_func=lambda m: f"{m.name} ({m.category}) - {m.unit}", key=f"pouch_sel_{entity.id}")
-            qty = p2.number_input("Adet",min_value=1,value=1,step=1,key=f"pouch_qty_{entity.id}")
-            if p3.button("Keseye Ekle",key=f"pouch_add_{entity.id}", width="stretch"):
-                WorldManager.adjust_pouch_qty(entity.id,chosen.id, int(qty))
-                st.rerun()
+            s1, s_btn, s2 = st.columns([2.2, 0.7, 1.3], vertical_alignment="bottom")
+            pouch_query = s1.text_input(
+                "🔎 Materyal veya Büyü Ara",
+                placeholder="Örn: Elmas, 300 gp, Revivify, İnci...",
+                key=f"pouch_search_{entity.id}",
+            )
+            s_btn.button("🔎 Ara", key=f"pouch_search_btn_{entity.id}", width="stretch")
+            cats = sorted({m.category for m in catalog if m.category}, key=tr_sort_key)
+            pouch_cat = s2.selectbox("Kategori", options=["Tümü"] + cats, key=f"pouch_cat_{entity.id}")
+            filtered_catalog = filter_materials(catalog, pouch_query, pouch_cat)
+            st.caption(f"Bulunan: {len(filtered_catalog)} / {len(catalog)} materyal (A–Z)")
+
+            if not filtered_catalog:
+                st.caption("Aramanızla eşleşen materyal bulunamadı.")
+            else:
+                p1, p2, p3 = st.columns([3, 1, 1.3], vertical_alignment="bottom")
+                chosen = p1.selectbox("Materyal", filtered_catalog, format_func=lambda m: f"{m.name} ({m.category}) - {m.unit}", key=f"pouch_sel_{entity.id}")
+                qty = p2.number_input("Adet", min_value=1, value=1, step=1, key=f"pouch_qty_{entity.id}")
+                if p3.button("Keseye Ekle", key=f"pouch_add_{entity.id}", width="stretch"):
+                    WorldManager.adjust_pouch_qty(entity.id, chosen.id, int(qty))
+                    st.rerun()
+                if getattr(chosen, "description", ""):
+                    st.caption(f"📜 {chosen.description}")

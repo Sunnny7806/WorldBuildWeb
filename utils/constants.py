@@ -112,6 +112,8 @@ def is_visible(entity) -> bool:
 
 def goTo(name: str):
     """Belirtilen entity adına sahip sayfaya yönlendirir."""
+    st.query_params.pop("sid", None)
+    st.query_params.pop("focus", None)
     if not name or name == "__home__":
         st.query_params.pop("page", None)
         return

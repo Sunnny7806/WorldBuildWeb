@@ -213,10 +213,12 @@ def render_topbar():
             "Harita",
             icon=":material/map:",
             key="top_home_btn",
-            type="primary" if not current_page else "secondary",
+            type="primary" if current_page == "__world_map__" else "secondary",
             width="stretch",
         ):
-            st.query_params.pop("page", None)
+            st.query_params.pop("focus", None)
+            st.query_params.pop("sid", None)
+            st.query_params["page"] = "__world_map__"
             st.rerun()
 
         if c_combat is not None:

@@ -170,13 +170,15 @@ def _cached_backlinks(universe_name: str, entity_id: str) -> list[dict]:
 
 @st.cache_data(ttl=300, show_spinner=False)
 def _cached_materials(universe_name: str) -> list[dict]:
+    from utils.dnd_materials import tr_sort_key
+
     with get_db(universe_name) as db:
-        query = db.query(Material)
-        rows = query.order_by(Material.category.asc(),Material.name.asc()).all()
-        return [
-            {"id":f.id, "name":f.name, "category":f.category or "Genel", "unit":f.unit or "adet", "description":f.description or ""}
+        rows = db.query(Material).all()
+        items = [
+            {"id": f.id, "name": f.name, "category": f.category or "Genel", "unit": f.unit or "adet", "description": f.description or ""}
             for f in rows
         ]
+        return sorted(items, key=lambda f: tr_sort_key(f["name"]))
 
 @st.cache_data(ttl=300, show_spinner=False)
 def _cached_audio_state(universe_name: str) -> dict:
@@ -186,6 +188,196 @@ def _cached_audio_state(universe_name: str) -> dict:
             return {"is_playing":False, "track_path": "", "updated_at": ""}
         else:
             return {"is_playing":bool(row.is_playing), "track_path": row.track_path or "", "updated_at": row.updated_at or ""}
+
+
+def _parse_vis_dict(raw_json: str) -> dict:
+    """Oyuncu görünürlük JSON metnini güvenli biçimde varsayılan anahtarlarla birleştirir."""
+    flags = dict(DEFAULT_VISIBILITY_FLAGS)
+    if raw_json:
+        try:
+            parsed = json.loads(raw_json)
+            if isinstance(parsed, dict):
+                for k in flags:
+                    if k in parsed:
+                        flags[k] = bool(parsed[k])
+        except Exception:
+            pass
+    return flags
+
+
+def _extract_target_ids(text: str, name_map: dict[str, str], source_id: str | None = None) -> set[str]:
+    """Metindeki [Varlık|Takma] bağlantılarından eşleşen hedef Entity ID kümesini çıkarır."""
+    from utils.constants import LINK_RE
+
+    hits = set()
+    for target_name, _ in LINK_RE.findall(text or ""):
+        tid = name_map.get(target_name.strip().lower())
+        if tid and tid != source_id:
+            hits.add(tid)
+    return hits
+
+
+def _build_entity_subtitles(e) -> tuple[str, str]:
+    """DM ve Oyuncu görünümleri için (dm_subtitle, player_subtitle) üretir."""
+    if e.character:
+        c = e.character
+        role_lbl = "Oyuncu (PC)" if getattr(c, "is_player", False) else "NPC"
+        full = " · ".join(p for p in (c.race, f"{c.char_class} Sv.{getattr(c, 'level', 1) or 1}".strip()) if p).strip()
+        return (full or role_lbl), role_lbl
+    if e.item:
+        i = e.item
+        full = " · ".join(p for p in (i.item_type, i.rarity) if p)
+        return (full or "Eşya"), "Eşya"
+    if e.location:
+        l = e.location
+        full = " · ".join(p for p in (l.ruler, l.climate) if p)
+        return (full or "Şehir"), "Şehir"
+    if e.district:
+        d = e.district
+        return (d.district_type or "Mekan"), "Mekan"
+    if e.faction:
+        f = e.faction
+        return (f.faction_type or "Lonca"), "Lonca"
+    if e.god:
+        g = e.god
+        return (g.domain or "Tanrı"), "Tanrı"
+    if e.lore:
+        lo = e.lore
+        full = " · ".join(p for p in (lo.category, lo.era) if p)
+        return (full or "Lore"), "Lore"
+    if e.monster:
+        m = e.monster
+        full = f"CR {m.cr} · {m.monster_type}".strip(" ·")
+        return (full or "Canavar"), "Canavar"
+    return "Kayıt", "Kayıt"
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _cached_graph_data(universe_name: str) -> dict:
+    """Evrenin tüm varlık, oturum ve bağlantı ağını Fog-of-War meta verileriyle önbellekler."""
+    from components.timeline import build_short_teaser
+
+    with get_db(universe_name) as db:
+        entities = db.query(Entity).options(*ENTITY_LOAD_OPTIONS).all()
+        links = db.query(EntityLink).all()
+        sessions = db.query(SessionLog).order_by(SessionLog.session_number.asc()).all()
+
+        by_id = {e.id: e for e in entities}
+        name_map = {e.name.strip().lower(): e.id for e in entities if e.name}
+
+        nodes = []
+        raw_edges = []
+
+        for e in entities:
+            is_pc = bool(e.character and getattr(e.character, "is_player", False))
+            type_key = "player" if is_pc else e.entity_type
+            is_secret_node = bool(e.is_secret) or (e.entity_type == "monster")
+            vis = _parse_vis_dict(getattr(e, "player_visibility_json", ""))
+            dm_sub, base_sub = _build_entity_subtitles(e)
+            player_sub = dm_sub if vis["show_details"] else base_sub
+
+            dm_excerpt = build_short_teaser("", e.content_md or "", max_len=145)
+            if vis["show_content"]:
+                player_excerpt = dm_excerpt
+            elif (e.player_content_md or "").strip():
+                player_excerpt = build_short_teaser("", e.player_content_md or "", max_len=145)
+            else:
+                player_excerpt = "Bu kartın içeriği henüz oyunculara açılmamış."
+
+            nodes.append({
+                "id": e.id,
+                "kind": "entity",
+                "name": e.name,
+                "type_key": type_key,
+                "is_secret": is_secret_node,
+                "is_locked": (not is_secret_node) and (not vis["show_content"]),
+                "nav_target": e.name,
+                "sid": "",
+                "dm_subtitle": dm_sub,
+                "player_subtitle": player_sub,
+                "dm_excerpt": dm_excerpt,
+                "player_excerpt": player_excerpt,
+            })
+
+            # Metin kaynaklı bağlantılar (Oyuncu modunda yalnızca açık metin veya player_content_md taranır)
+            if not is_secret_node:
+                p_text = e.content_md if vis["show_content"] else (e.player_content_md or "")
+                for tid in _extract_target_ids(p_text, name_map, e.id):
+                    raw_edges.append({"source": e.id, "target": tid, "kind": "link", "label": "", "player_safe": True})
+
+            for tid in _extract_target_ids(getattr(e, "secret_notes", ""), name_map, e.id):
+                raw_edges.append({"source": e.id, "target": tid, "kind": "link", "label": "DM Sır", "player_safe": False})
+
+            # İlişkisel FK bağları (Sahip, Üye, Bölge, Konum)
+            if e.character and e.character.faction_id in by_id:
+                fid = e.character.faction_id
+                f_vis = _parse_vis_dict(getattr(by_id[fid], "player_visibility_json", ""))
+                role_lbl = (e.character.faction_role or "").strip() or "Üye"
+                p_safe = (
+                    (not is_secret_node)
+                    and (vis["show_details"] or vis["show_connections"])
+                    and (not by_id[fid].is_secret)
+                ) or bool(f_vis["show_subcomponents"])
+                raw_edges.append({"source": e.id, "target": fid, "kind": "relation", "label": role_lbl, "player_safe": p_safe})
+
+            if e.item:
+                if e.item.owner_id in by_id:
+                    oid = e.item.owner_id
+                    o_ent = by_id[oid]
+                    o_vis = _parse_vis_dict(getattr(o_ent, "player_visibility_json", ""))
+                    p_safe = (
+                        (not is_secret_node)
+                        and (not o_ent.is_secret)
+                        and (vis["show_details"] or vis["show_connections"] or o_vis["show_subcomponents"])
+                    )
+                    raw_edges.append({"source": e.id, "target": oid, "kind": "relation", "label": "Sahibi", "player_safe": p_safe})
+
+                if e.item.location_id in by_id:
+                    lid = e.item.location_id
+                    l_ent = by_id[lid]
+                    p_safe = (not is_secret_node) and (not l_ent.is_secret) and (vis["show_details"] or vis["show_connections"])
+                    raw_edges.append({"source": e.id, "target": lid, "kind": "relation", "label": "Konum", "player_safe": p_safe})
+
+            if e.district and e.district.parent_location_id in by_id:
+                pid = e.district.parent_location_id
+                p_ent = by_id[pid]
+                p_vis = _parse_vis_dict(getattr(p_ent, "player_visibility_json", ""))
+                p_safe = (not is_secret_node) and (not p_ent.is_secret) and (vis["show_connections"] or p_vis["show_connections"])
+                raw_edges.append({"source": e.id, "target": pid, "kind": "relation", "label": "Bölge", "player_safe": p_safe})
+
+        for lnk in links:
+            if lnk.source_id in by_id and lnk.target_id in by_id and lnk.source_id != lnk.target_id:
+                raw_edges.append({"source": lnk.source_id, "target": lnk.target_id, "kind": "link", "label": "", "player_safe": False})
+
+        for s in sessions:
+            s_node_id = f"session:{s.id}"
+            s_label = f"Session {s.session_number}: {s.title}"
+            s_sub = s.session_date or f"{s.session_number}. Oturum"
+            s_excerpt = build_short_teaser("", s.summary_player or "", max_len=145) or "Oturum özeti henüz yazılmamış."
+            nodes.append({
+                "id": s_node_id,
+                "kind": "session",
+                "name": s_label,
+                "type_key": "session",
+                "is_secret": not bool(s.is_published),
+                "is_locked": not bool(s.is_published),
+                "nav_target": "__sessions__",
+                "sid": s.id,
+                "dm_subtitle": f"{s_sub}{' · Taslak' if not s.is_published else ''}",
+                "player_subtitle": s_sub,
+                "dm_excerpt": s_excerpt,
+                "player_excerpt": s_excerpt,
+            })
+
+            if s.is_published:
+                for tid in _extract_target_ids(s.summary_player or "", name_map):
+                    raw_edges.append({"source": s_node_id, "target": tid, "kind": "session", "label": "Oturum", "player_safe": True})
+
+            dm_s_targets = _extract_target_ids((s.summary_player or "") + "\n" + (s.dm_notes or ""), name_map)
+            for tid in dm_s_targets:
+                raw_edges.append({"source": s_node_id, "target": tid, "kind": "session", "label": "Oturum", "player_safe": False})
+
+        return {"nodes": nodes, "edges": raw_edges}
 
 @st.cache_resource
 def _get_roll_store() -> dict:
@@ -205,6 +397,7 @@ class WorldManager:
         _cached_timeline_events.clear()
         _cached_audio_state.clear()
         _cached_materials.clear()
+        _cached_graph_data.clear()
 
     @staticmethod
     def _auto_link_fields(fields: dict, keys: tuple[str, ...]):
@@ -877,6 +1070,29 @@ class WorldManager:
             return True
 
     @staticmethod
+    def import_dnd_materials() -> tuple[int, int]:
+        """Standart D&D 5e büyü materyallerini mükerrer kayıt oluşturmadan evrene aktarır."""
+        from utils.dnd_materials import DND5E_SPELL_MATERIALS
+        added = 0
+        with get_db() as db:
+            existing = {r[0].strip().lower() for r in db.query(Material.name).all() if r[0]}
+            for name, category, unit, description in DND5E_SPELL_MATERIALS:
+                if name.strip().lower() in existing:
+                    continue
+                db.add(Material(
+                    name=name.strip(),
+                    category=category.strip(),
+                    unit=unit.strip(),
+                    description=description.strip(),
+                ))
+                existing.add(name.strip().lower())
+                added += 1
+            db.flush()
+            total = db.query(Material).count()
+        WorldManager.clear_cache()
+        return added, total
+
+    @staticmethod
     def get_audio_state():
         row = _cached_audio_state(get_active_universe())
         return SimpleNamespace(**row)
@@ -1003,6 +1219,79 @@ class WorldManager:
         if current_qty == 0 and new_qty <= 0:
             return False
         return WorldManager.add_or_update_pouch_item(character_id, material_id, new_qty)
+
+    @staticmethod
+    def get_graph_data(include_secret: bool = False, theme_mode: str = "parchment") -> dict:
+        """Aktif evren için tema ve Fog-of-War filtreli interaktif ağ (düğüm ve bağ) verisini döner."""
+        from utils.theme import DEFAULT_META, TYPE_META
+
+        raw = _cached_graph_data(get_active_universe())
+        session_meta = {
+            "label": "Oturum",
+            "accent": "#C26D18",
+            "dark_accent": "#F59E0B",
+        }
+
+        visible_nodes_map = {}
+        nodes = []
+        for n in raw.get("nodes", []):
+            if n["type_key"] == "monster":
+                continue
+            if (not include_secret) and n["is_secret"]:
+                continue
+            tk = n["type_key"]
+            meta = session_meta if tk == "session" else TYPE_META.get(tk, DEFAULT_META)
+            # Buğulu koyu Evren Atlası tuvalinde her tema modunda okunaklı parlak düğüm tonları kullanılır.
+            color = meta.get("dark_accent", meta["accent"])
+            node_out = {
+                "id": n["id"],
+                "kind": n["kind"],
+                "name": n["name"],
+                "type_key": tk,
+                "type_label": meta.get("label", "Kayıt"),
+                "color": color,
+                "is_secret": bool(n["is_secret"]),
+                "is_locked": bool(n["is_locked"]),
+                "nav_target": n["nav_target"],
+                "sid": n["sid"],
+                "subtitle": n["dm_subtitle"] if include_secret else n["player_subtitle"],
+                "excerpt": n["dm_excerpt"] if include_secret else n["player_excerpt"],
+                "degree": 0,
+            }
+            visible_nodes_map[node_out["id"]] = node_out
+            nodes.append(node_out)
+
+        # Paralel / çift yönlü bağları tek temiz kenarda birleştir (öncelik: relation > session > link)
+        kind_rank = {"relation": 3, "session": 2, "link": 1}
+        merged_edges: dict[tuple[str, str], dict] = {}
+        for ed in raw.get("edges", []):
+            src, tgt = ed["source"], ed["target"]
+            if src == tgt or src not in visible_nodes_map or tgt not in visible_nodes_map:
+                continue
+            if (not include_secret) and (not ed.get("player_safe", False)):
+                continue
+            pair = (src, tgt) if src < tgt else (tgt, src)
+            cur = merged_edges.get(pair)
+            if cur is None:
+                merged_edges[pair] = {
+                    "source": pair[0],
+                    "target": pair[1],
+                    "kind": ed["kind"],
+                    "label": ed.get("label", ""),
+                }
+            else:
+                new_r = kind_rank.get(ed["kind"], 0)
+                cur_r = kind_rank.get(cur["kind"], 0)
+                if new_r > cur_r or (new_r == cur_r and not cur["label"] and ed.get("label")):
+                    cur["kind"] = ed["kind"]
+                    cur["label"] = ed.get("label", "")
+
+        edges = list(merged_edges.values())
+        for ed in edges:
+            visible_nodes_map[ed["source"]]["degree"] += 1
+            visible_nodes_map[ed["target"]]["degree"] += 1
+
+        return {"nodes": nodes, "edges": edges}
 
     @staticmethod
     def remove_pouch_item(character_id: str, material_id: str) -> bool:

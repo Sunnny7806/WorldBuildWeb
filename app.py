@@ -4,7 +4,7 @@ from utils.universe import list_universes
 from views.universe_selector import render_universe_selector
 from views.sidebar import render_sidebar
 from views.topbar import render_topbar
-from views.home import render_home_view
+from views.home import render_home_view, render_world_map_view
 from views.entity_detail import render_entity_detail_view
 from views.create import render_create_view
 from views.dm_screen import render_dm_screen
@@ -16,7 +16,12 @@ from utils.theme import apply_parchment_theme, get_theme_mode
 #TÜM FRONTEND KODLARININ UYGULAMADA GÖRÜNMESİNİ SAĞLAYAN THE KOD.
 
 # Streamlit sayfa yapılandırması
-st.set_page_config(page_title="RPG Wiki", page_icon="📜", layout="wide")
+st.set_page_config(
+    page_title="RPG Wiki",
+    page_icon="📜",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
 
 if "theme_mode" not in st.session_state:
     url_theme = st.query_params.get("theme")
@@ -54,6 +59,8 @@ else:
         render_player_combat_view()
     elif page == "__soundboard__":
         render_soundboard_view()
+    elif page == "__world_map__":
+        render_world_map_view()
     elif page:
         render_entity_detail_view(page)
     else:

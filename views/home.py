@@ -2,44 +2,84 @@ import os
 import streamlit as st
 from database import get_active_universe
 from worldManager import WorldManager
-from utils.constants import MATERIAL_ICONS, TYPE_LABELS, get_upload_dir, is_dm_mode
+from utils.constants import MATERIAL_ICONS, TYPE_LABELS, get_upload_dir, goTo, is_dm_mode
 from utils.media import getWorldMapPath, saveWorldMap
-from utils.theme import render_page_header
+from utils.theme import get_theme_mode, render_page_header
 from components.map import interactiveMap
-
-
-#BURASI APP İLK AÇILDIĞINDA KARŞIMIZA ÇIKAN DÜNYA HARİTASI OLAN EKRANIN KODLARI.
+from components.graph_view import interactiveUniverseGraph
 
 
 def render_home_view():
-    """Ana sayfayı (Sayaçlar, Dünya Haritası ve Pin Yönetimi) çizer."""
+    """Evrene girişte doğrudan interaktif Evren Atlası (Graph View) ana ekranını çizer."""
     dm_mode = is_dm_mode()
+    active_u = get_active_universe()
+
     render_page_header(
-        f"{get_active_universe()} — RPG Wiki",
-        subtitle="Soldan bir sayfa seçebilir ya da dünya haritasından şehirlere gidebilirsiniz.",
+        f"{active_u} — Evren Atlası",
+        subtitle="Düğümleri sürükleyip ilişkileri keşfedin; tek tıkla önizleme açın, çift tıkla sayfaya gidin.",
+        page_key="home",
+    )
+
+    graph_data = WorldManager.get_graph_data(
+        include_secret=dm_mode,
+        theme_mode=get_theme_mode(),
+    )
+    focus_id = st.query_params.get("focus", "")
+    nav = interactiveUniverseGraph(
+        graph_data,
+        is_dm=dm_mode,
+        focus_id=focus_id,
+        height=660,
+        key="universe_graph",
+    )
+
+    if nav:
+        st.query_params.pop("focus", None)
+        if nav.get("kind") == "session":
+            st.query_params["page"] = "__sessions__"
+            if nav.get("sid"):
+                st.query_params["sid"] = nav["sid"]
+            else:
+                st.query_params.pop("sid", None)
+        else:
+            goTo(nav["target"])
+        st.rerun()
+
+    nodes = graph_data.get("nodes", [])
+    edges = graph_data.get("edges", [])
+    isolated_count = sum(1 for n in nodes if (n.get("degree") or 0) == 0)
+
+    with st.expander(f"📊 Evren Özeti ({len(nodes)} düğüm · {len(edges)} bağ · {isolated_count} bağsız)", expanded=False):
+        allEntities = WorldManager.get_entity_summaries(include_secret=dm_mode)
+        visible_types = [t for t in TYPE_LABELS if dm_mode or t != "monster"]
+        cols = st.columns(len(visible_types))
+        for col, t in zip(cols, visible_types):
+            col.metric(
+                TYPE_LABELS[t],
+                sum(1 for e in allEntities if e.entity_type == t),
+                icon=MATERIAL_ICONS.get(t),
+                border=True,
+            )
+
+
+def render_world_map_view():
+    """Bilinen Dünya Haritası sayfasını, şehir pinlerini ve DM pin yönetimini çizer."""
+    dm_mode = is_dm_mode()
+    active_u = get_active_universe()
+
+    render_page_header(
+        f"{active_u} — Dünya Haritası",
+        subtitle="Harita üzerindeki şehir pinlerine tıklayarak ilgili sayfalara geçebilirsiniz.",
         page_key="home",
     )
 
     allEntities = WorldManager.get_entity_summaries(include_secret=dm_mode)
-    visible_types = [t for t in TYPE_LABELS if dm_mode or t != "monster"]
-    cols = st.columns(len(visible_types))
-    for col, t in zip(cols, visible_types):
-        col.metric(
-            TYPE_LABELS[t],
-            sum(1 for e in allEntities if e.entity_type == t),
-            icon=MATERIAL_ICONS.get(t),
-            border=True,
-        )
-
-    st.divider()
-    st.subheader(":material/map: Bilinen Dünya Haritası")
-
     upload_dir = get_upload_dir()
     world_map_path = getWorldMapPath(upload_dir)
     WORLD_PENDING = "world_map_pending"
 
     if os.path.exists(world_map_path):
-        world_pins = WorldManager.get_map_pins(map_type="world",include_secret=dm_mode)
+        world_pins = WorldManager.get_map_pins(map_type="world", include_secret=dm_mode)
         interactiveMap(world_map_path, world_pins, key="world_map")
         if dm_mode:
             st.caption("💡 İpucu: Harita üzerinde bir yere **tıklayarak** doğrudan o konuma şehir pini yerleştirebilirsiniz.")

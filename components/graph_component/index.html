@@ -1,0 +1,1315 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+    * { box-sizing: border-box; }
+    html, body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .gv-shell {
+        --bg-canvas: #09080d;
+        --bg-mist-a: rgba(160, 82, 65, 0.14);
+        --bg-mist-b: rgba(74, 65, 98, 0.16);
+        --bg-surface: rgba(18, 16, 24, 0.84);
+        --bg-hover: rgba(42, 36, 54, 0.92);
+        --bg-input: rgba(14, 12, 20, 0.90);
+        --text-main: #F1ECE3;
+        --text-muted: #A69EB4;
+        --border-main: rgba(226, 214, 195, 0.16);
+        --accent: #E07A5F;
+        --accent-text: #120F16;
+        --accent-soft: rgba(224, 122, 95, 0.16);
+        --edge-base: rgba(214, 203, 190, 0.42);
+        --shadow: rgba(0, 0, 0, 0.55);
+        --grid-dot: rgba(255, 248, 235, 0.08);
+        position: relative;
+        width: 100%;
+        height: 680px;
+        background:
+            radial-gradient(ellipse 68% 58% at 24% 26%, var(--bg-mist-a) 0%, transparent 65%),
+            radial-gradient(ellipse 64% 55% at 78% 72%, var(--bg-mist-b) 0%, transparent 65%),
+            radial-gradient(circle at 50% 50%, #14121b 0%, #0a090f 58%, #040407 100%);
+        border: 1px solid var(--border-main);
+        border-radius: 14px;
+        box-shadow: inset 0 0 80px rgba(0, 0, 0, 0.65), 0 10px 28px var(--shadow);
+        overflow: hidden;
+        user-select: none;
+    }
+    canvas#gvCanvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        cursor: grab;
+    }
+    canvas#gvCanvas.grabbing { cursor: grabbing; }
+    canvas#gvCanvas.pointer { cursor: pointer; }
+
+    /* Top-left search & type filter bar */
+    .gv-hud-tl {
+        position: absolute;
+        top: 12px;
+        left: 12px;
+        max-width: calc(100% - 210px);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        pointer-events: none;
+        z-index: 4;
+    }
+    .gv-search-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        pointer-events: auto;
+    }
+    .gv-search {
+        width: 225px;
+        padding: 7px 11px;
+        border-radius: 9px;
+        border: 1px solid var(--border-main);
+        background: var(--bg-surface);
+        backdrop-filter: blur(8px);
+        color: var(--text-main);
+        font-size: 12.5px;
+        outline: none;
+        box-shadow: 0 2px 10px var(--shadow);
+    }
+    .gv-search:focus {
+        border-color: var(--accent);
+        background: var(--bg-input);
+    }
+    .gv-search::placeholder { color: var(--text-muted); opacity: 0.85; }
+
+    .gv-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 6px 10px;
+        border-radius: 9px;
+        border: 1px solid var(--border-main);
+        background: var(--bg-surface);
+        backdrop-filter: blur(8px);
+        color: var(--text-main);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        box-shadow: 0 2px 8px var(--shadow);
+        transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+    }
+    .gv-btn:hover {
+        background: var(--bg-hover);
+        border-color: var(--accent);
+    }
+    .gv-btn.active {
+        background: var(--accent);
+        color: var(--accent-text);
+        border-color: var(--accent);
+    }
+    .gv-btn-icon {
+        padding: 6px 9px;
+        min-width: 31px;
+        justify-content: center;
+        font-size: 13px;
+    }
+
+    .gv-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        pointer-events: auto;
+    }
+    .gv-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 9px;
+        border-radius: 999px;
+        border: 1px solid var(--border-main);
+        background: var(--bg-surface);
+        backdrop-filter: blur(6px);
+        color: var(--text-main);
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        opacity: 0.94;
+        box-shadow: 0 1px 5px var(--shadow);
+        transition: opacity 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+    }
+    .gv-chip:hover { border-color: var(--accent); background: var(--bg-hover); }
+    .gv-chip.off { opacity: 0.35; filter: grayscale(0.6); }
+    .gv-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        flex-shrink: 0;
+    }
+
+    /* Top-right controls & physics popover */
+    .gv-hud-tr {
+        position: absolute;
+        top: 12px;
+        right: 12px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        z-index: 5;
+    }
+    .gv-physics-panel {
+        position: absolute;
+        top: 52px;
+        right: 12px;
+        width: 245px;
+        padding: 12px 14px;
+        border-radius: 12px;
+        border: 1px solid var(--border-main);
+        background: var(--bg-surface);
+        backdrop-filter: blur(10px);
+        color: var(--text-main);
+        box-shadow: 0 8px 24px var(--shadow);
+        display: none;
+        flex-direction: column;
+        gap: 9px;
+        z-index: 6;
+    }
+    .gv-physics-panel.open { display: flex; }
+    .gv-slider-row {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        font-size: 11.5px;
+        color: var(--text-muted);
+    }
+    .gv-slider-head {
+        display: flex;
+        justify-content: space-between;
+        font-weight: 600;
+        color: var(--text-main);
+    }
+    .gv-slider-row input[type="range"] {
+        width: 100%;
+        accent-color: var(--accent);
+        cursor: pointer;
+    }
+
+    /* Bottom-left stats & hint badge */
+    .gv-hud-bl {
+        position: absolute;
+        bottom: 12px;
+        left: 12px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        pointer-events: none;
+        z-index: 4;
+    }
+    .gv-badge {
+        padding: 5px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--border-main);
+        background: var(--bg-surface);
+        backdrop-filter: blur(6px);
+        color: var(--text-muted);
+        font-size: 11px;
+        font-weight: 600;
+        box-shadow: 0 2px 8px var(--shadow);
+    }
+
+    /* Bottom-right Single-Click Quick Preview Inspector */
+    .gv-inspector {
+        position: absolute;
+        bottom: 12px;
+        right: 12px;
+        width: 315px;
+        max-width: calc(100% - 24px);
+        padding: 13px 15px;
+        border-radius: 12px;
+        border: 1px solid var(--border-main);
+        background: var(--bg-surface);
+        backdrop-filter: blur(12px);
+        color: var(--text-main);
+        box-shadow: 0 10px 28px var(--shadow);
+        display: none;
+        flex-direction: column;
+        gap: 8px;
+        z-index: 6;
+    }
+    .gv-inspector.open { display: flex; }
+    .gv-insp-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+    }
+    .gv-insp-badges {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px;
+    }
+    .gv-type-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 700;
+        border: 1px solid var(--border-main);
+        background: var(--accent-soft);
+        color: var(--text-main);
+    }
+    .gv-secret-pill {
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-size: 10.5px;
+        font-weight: 700;
+        border: 1px dashed var(--accent);
+        color: var(--accent);
+    }
+    .gv-close {
+        border: none;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 15px;
+        line-height: 1;
+        cursor: pointer;
+        padding: 2px 5px;
+        border-radius: 6px;
+    }
+    .gv-close:hover { background: var(--bg-hover); color: var(--text-main); }
+    .gv-insp-title {
+        font-family: Georgia, "Palatino Linotype", "Book Antiqua", serif;
+        font-size: 16px;
+        font-weight: 700;
+        line-height: 1.25;
+        color: var(--text-main);
+    }
+    .gv-insp-sub {
+        font-size: 11.5px;
+        color: var(--text-muted);
+        font-weight: 600;
+    }
+    .gv-insp-excerpt {
+        font-size: 12px;
+        line-height: 1.45;
+        color: var(--text-main);
+        opacity: 0.9;
+        margin: 0;
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+    }
+    .gv-neigh-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+    .gv-neigh-title {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--text-muted);
+    }
+    .gv-neigh-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        max-height: 68px;
+        overflow-y: auto;
+    }
+    .gv-neigh-btn {
+        padding: 2px 7px;
+        border-radius: 7px;
+        border: 1px solid var(--border-main);
+        background: var(--bg-input);
+        color: var(--text-main);
+        font-size: 11px;
+        cursor: pointer;
+    }
+    .gv-neigh-btn:hover { border-color: var(--accent); background: var(--bg-hover); }
+    .gv-open-btn {
+        width: 100%;
+        padding: 8px 12px;
+        border-radius: 9px;
+        border: none;
+        background: var(--accent);
+        color: var(--accent-text);
+        font-size: 12.5px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: opacity 0.14s ease, transform 0.12s ease;
+    }
+    .gv-open-btn:hover { opacity: 0.92; transform: translateY(-1px); }
+</style>
+</head>
+<body>
+<div class="gv-shell" id="shell">
+    <canvas id="gvCanvas"></canvas>
+
+    <div class="gv-hud-tl">
+        <div class="gv-search-row">
+            <input type="text" class="gv-search" id="searchInput" placeholder="🔎 Düğüm veya bağlantı ara..." />
+            <button type="button" class="gv-btn" id="btnHideIsolated" title="Hiç bağı olmayan düğümleri geçici gizle">Bağsızları Gizle</button>
+            <button type="button" class="gv-btn" id="btnSecretOnly" style="display:none;" title="Yalnızca DM gizli sayfalarını öne çıkar">🔒 Gizliler</button>
+        </div>
+        <div class="gv-chips" id="categoryChips"></div>
+    </div>
+
+    <div class="gv-hud-tr">
+        <button type="button" class="gv-btn gv-btn-icon" id="btnZoomIn" title="Yakınlaştır">＋</button>
+        <button type="button" class="gv-btn gv-btn-icon" id="btnZoomOut" title="Uzaklaştır">－</button>
+        <button type="button" class="gv-btn" id="btnFit" title="Tüm ağı ekrana sığdır">🎯 Sığdır</button>
+        <button type="button" class="gv-btn" id="btnPhysics" title="Fizik ayarları">⚙️ Fizik</button>
+    </div>
+
+    <div class="gv-physics-panel" id="physicsPanel">
+        <div class="gv-slider-row">
+            <div class="gv-slider-head"><span>İtme Gücü (Ferahlık)</span><span id="valRepel">5800</span></div>
+            <input type="range" id="rngRepel" min="1800" max="12000" step="200" value="5800" />
+        </div>
+        <div class="gv-slider-row">
+            <div class="gv-slider-head"><span>Bağ Uzunluğu</span><span id="valLinkDist">195</span></div>
+            <input type="range" id="rngLinkDist" min="100" max="340" step="5" value="195" />
+        </div>
+        <div class="gv-slider-row">
+            <div class="gv-slider-head"><span>Merkez Çekimi</span><span id="valCenter">0.007</span></div>
+            <input type="range" id="rngCenter" min="0.002" max="0.025" step="0.001" value="0.007" />
+        </div>
+        <div class="gv-slider-row">
+            <div class="gv-slider-head"><span>Etiket Gösterimi</span><span id="valLabel">Normal</span></div>
+            <input type="range" id="rngLabel" min="0" max="2" step="1" value="1" />
+        </div>
+    </div>
+
+    <div class="gv-hud-bl">
+        <div class="gv-badge" id="statsBadge">Yükleniyor...</div>
+        <div class="gv-badge">Sürükle · Yakınlaştır · Tek tık: Önizleme · Çift tık: Sayfaya git</div>
+    </div>
+
+    <div class="gv-inspector" id="inspectorCard">
+        <div class="gv-insp-top">
+            <div class="gv-insp-badges" id="inspBadges"></div>
+            <button type="button" class="gv-close" id="btnCloseInsp" title="Kapat">✕</button>
+        </div>
+        <div class="gv-insp-title" id="inspTitle"></div>
+        <div class="gv-insp-sub" id="inspSub"></div>
+        <p class="gv-insp-excerpt" id="inspExcerpt"></p>
+        <div class="gv-neigh-wrap" id="inspNeighWrap">
+            <div class="gv-neigh-title" id="inspNeighTitle"></div>
+            <div class="gv-neigh-list" id="inspNeighList"></div>
+        </div>
+        <button type="button" class="gv-open-btn" id="btnOpenTarget">📄 Sayfayı Aç ➔</button>
+    </div>
+</div>
+
+<script>
+    function send(type, data) {
+        window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data || {}), "*");
+    }
+    function setValue(val) {
+        val.ts = Date.now() + Math.random();
+        send("streamlit:setComponentValue", { value: val, dataType: "json" });
+    }
+    function setHeight(h) {
+        send("streamlit:setFrameHeight", { height: h });
+    }
+
+    const shell = document.getElementById("shell");
+    const canvas = document.getElementById("gvCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const searchInput = document.getElementById("searchInput");
+    const btnHideIsolated = document.getElementById("btnHideIsolated");
+    const btnSecretOnly = document.getElementById("btnSecretOnly");
+    const categoryChipsEl = document.getElementById("categoryChips");
+    const btnPhysics = document.getElementById("btnPhysics");
+    const physicsPanel = document.getElementById("physicsPanel");
+    const statsBadge = document.getElementById("statsBadge");
+
+    const inspCard = document.getElementById("inspectorCard");
+    const inspBadges = document.getElementById("inspBadges");
+    const inspTitle = document.getElementById("inspTitle");
+    const inspSub = document.getElementById("inspSub");
+    const inspExcerpt = document.getElementById("inspExcerpt");
+    const inspNeighWrap = document.getElementById("inspNeighWrap");
+    const inspNeighTitle = document.getElementById("inspNeighTitle");
+    const inspNeighList = document.getElementById("inspNeighList");
+    const btnOpenTarget = document.getElementById("btnOpenTarget");
+
+    let nodes = [];
+    let edges = [];
+    let nodeMap = new Map();
+    let adjMap = new Map();
+    let lastFingerprint = "";
+    let themeMode = "parchment";
+    let isDm = false;
+
+    let enabledTypes = new Set();
+    let availableTypes = [];
+    let hideIsolated = false; // Bağsız düğümler varsayılan olarak açık kalır
+    let highlightSecret = false;
+    let searchQuery = "";
+
+    let cam = { x: 0, y: 0, scale: 1 };
+    let viewW = 900, viewH = 680;
+    let hoveredId = null;
+    let selectedId = null;
+    let dragNode = null;
+    let isPanning = false;
+    let pointerDownPos = { x: 0, y: 0 };
+    let pointerMoved = false;
+    let lastPanPos = { x: 0, y: 0 };
+    let alpha = 0;
+    let rafId = null;
+
+    const physics = {
+        repel: 5800,
+        linkDist: 195,
+        centerForce: 0.007,
+        labelMode: 1, // 0: Az, 1: Normal, 2: Tümü
+    };
+
+    function applyTheme(theme, mode) {
+        themeMode = mode || "parchment";
+        const isDark = themeMode === "dark";
+        const vars = {
+            "--bg-canvas": isDark ? "#07060b" : "#09080d",
+            "--bg-mist-a": isDark ? "rgba(139, 92, 246, 0.17)" : "rgba(168, 76, 56, 0.16)",
+            "--bg-mist-b": isDark ? "rgba(59, 52, 99, 0.18)" : "rgba(86, 74, 102, 0.16)",
+            "--bg-surface": isDark ? "rgba(22, 19, 32, 0.86)" : "rgba(20, 17, 24, 0.84)",
+            "--bg-hover": isDark ? "rgba(43, 37, 62, 0.94)" : "rgba(42, 34, 44, 0.92)",
+            "--bg-input": isDark ? "rgba(14, 12, 21, 0.92)" : "rgba(14, 12, 18, 0.92)",
+            "--text-main": isDark ? "#ECE8F6" : "#F3EDE2",
+            "--text-muted": isDark ? "#9E97B3" : "#B0A597",
+            "--border-main": isDark ? "rgba(167, 139, 250, 0.24)" : "rgba(222, 204, 178, 0.20)",
+            "--accent": isDark ? "#A78BFA" : "#E07A5F",
+            "--accent-text": "#120F16",
+            "--accent-soft": isDark ? "rgba(167, 139, 250, 0.20)" : "rgba(224, 122, 95, 0.18)",
+            "--edge-base": isDark ? "rgba(182, 174, 212, 0.36)" : "rgba(220, 206, 190, 0.38)",
+            "--shadow": "rgba(0, 0, 0, 0.58)",
+            "--grid-dot": isDark ? "rgba(196, 181, 253, 0.08)" : "rgba(246, 232, 212, 0.07)",
+        };
+        Object.keys(vars).forEach(k => { shell.style.setProperty(k, vars[k]); });
+    }
+
+    function computeNodeRadius(n) {
+        // Lore ve Oturum kartları çok sayıda bahis içerdiği için aşırı büyümeden dengeli sabit boyutta tutulur.
+        if (n.type_key === "lore") return 8.5;
+        if (n.type_key === "session") return 9.5;
+        if (n.type_key === "player") return 11.5;
+        return 8.0 + Math.min(3.5, Math.sqrt(n.degree || 0) * 0.85);
+    }
+
+    function resizeCanvas() {
+        const rect = shell.getBoundingClientRect();
+        viewW = Math.max(300, Math.floor(rect.width));
+        viewH = Math.max(420, Math.floor(rect.height));
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.floor(viewW * dpr);
+        canvas.height = Math.floor(viewH * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        scheduleDraw();
+    }
+
+    function worldToScreen(wx, wy) {
+        return {
+            x: (wx - cam.x) * cam.scale + viewW / 2,
+            y: (wy - cam.y) * cam.scale + viewH / 2,
+        };
+    }
+
+    function screenToWorld(sx, sy) {
+        return {
+            x: (sx - viewW / 2) / cam.scale + cam.x,
+            y: (sy - viewH / 2) / cam.scale + cam.y,
+        };
+    }
+
+    function hashNum(str) {
+        let h = 2166136261;
+        for (let i = 0; i < str.length; i++) {
+            h ^= str.charCodeAt(i);
+            h = Math.imul(h, 16777619);
+        }
+        return (h >>> 0) / 4294967295;
+    }
+
+    function isNodeVisible(n) {
+        if (!enabledTypes.has(n.type_key)) return false;
+        if (hideIsolated && (n.degree || 0) === 0) return false;
+        return true;
+    }
+
+    function buildGraph(graphData, focusId) {
+        const rawNodes = (graphData && graphData.nodes) || [];
+        const rawEdges = (graphData && graphData.edges) || [];
+        const fp = rawNodes.map(n => n.id + ":" + n.degree).join("|") + "::" + rawEdges.length;
+
+        if (fp === lastFingerprint && nodes.length > 0) {
+            const freshById = new Map(rawNodes.map(n => [n.id, n]));
+            nodes.forEach(n => {
+                const fn = freshById.get(n.id);
+                if (fn) {
+                    Object.assign(n, {
+                        color: fn.color,
+                        name: fn.name,
+                        subtitle: fn.subtitle,
+                        excerpt: fn.excerpt,
+                        is_secret: fn.is_secret,
+                    });
+                }
+            });
+            updateInspector();
+            if (focusId && nodeMap.has(focusId)) focusOnNode(focusId);
+            scheduleDraw();
+            return;
+        }
+        lastFingerprint = fp;
+
+        const prevPos = new Map(nodes.map(n => [n.id, { x: n.x, y: n.y }]));
+
+        const typesSeen = new Map();
+        rawNodes.forEach(n => {
+            if (!typesSeen.has(n.type_key)) {
+                typesSeen.set(n.type_key, { key: n.type_key, label: n.type_label, color: n.color, count: 0 });
+            }
+            typesSeen.get(n.type_key).count += 1;
+        });
+        availableTypes = Array.from(typesSeen.values());
+        if (enabledTypes.size === 0) {
+            availableTypes.forEach(t => enabledTypes.add(t.key));
+        } else {
+            availableTypes.forEach(t => { if (!enabledTypes.has(t.key)) enabledTypes.add(t.key); });
+        }
+
+        const sectorAngles = new Map();
+        availableTypes.forEach((t, idx) => {
+            sectorAngles.set(t.key, (idx / Math.max(1, availableTypes.length)) * Math.PI * 2);
+        });
+
+        let isoCounter = 0;
+        const isoTotal = Math.max(1, rawNodes.filter(n => (n.degree || 0) === 0).length);
+
+        nodes = rawNodes.map(n => {
+            const r = computeNodeRadius(n);
+            const old = prevPos.get(n.id);
+            let x, y;
+            if (old) {
+                x = old.x;
+                y = old.y;
+            } else if ((n.degree || 0) === 0) {
+                const ang = (isoCounter++ / isoTotal) * Math.PI * 2;
+                const ringR = 540 + (hashNum(n.id) * 90);
+                x = Math.cos(ang) * ringR;
+                y = Math.sin(ang) * ringR;
+            } else {
+                const baseAng = sectorAngles.get(n.type_key) || 0;
+                const ang = baseAng + (hashNum(n.id + "a") - 0.5) * 1.15;
+                const rad = 140 + hashNum(n.id + "r") * 340;
+                x = Math.cos(ang) * rad;
+                y = Math.sin(ang) * rad;
+            }
+            return Object.assign({}, n, { x, y, vx: 0, vy: 0, fx: null, fy: null, radius: r });
+        });
+
+        nodeMap = new Map(nodes.map(n => [n.id, n]));
+        edges = rawEdges
+            .filter(e => nodeMap.has(e.source) && nodeMap.has(e.target))
+            .map(e => ({ source: e.source, target: e.target, kind: e.kind, label: e.label || "" }));
+
+        adjMap = new Map(nodes.map(n => [n.id, new Set()]));
+        edges.forEach(e => {
+            adjMap.get(e.source).add(e.target);
+            adjMap.get(e.target).add(e.source);
+        });
+
+        renderCategoryChips();
+        updateStatsBadge();
+
+        // Açılışta düğümlerin geniş ve ferah yerleşmesi için 220 adımlık sessiz warm-up
+        if (nodes.length > 0 && prevPos.size === 0) {
+            alpha = 1.0;
+            for (let i = 0; i < 220; i++) stepPhysics(true);
+            alpha = 0.2;
+            fitView();
+        } else {
+            alpha = 0.3;
+        }
+
+        if (focusId && nodeMap.has(focusId)) {
+            focusOnNode(focusId);
+        }
+        startAnim();
+    }
+
+    function stepPhysics(isWarmup) {
+        const visNodes = nodes.filter(isNodeVisible);
+        const visSet = new Set(visNodes.map(n => n.id));
+        const nLen = visNodes.length;
+        if (nLen === 0) return 0;
+
+        // 1. Güçlü itme + geniş minimum mesafe koruması (dipdibe sıkışmayı önler)
+        for (let i = 0; i < nLen; i++) {
+            const a = visNodes[i];
+            for (let j = i + 1; j < nLen; j++) {
+                const b = visNodes[j];
+                let dx = b.x - a.x;
+                let dy = b.y - a.y;
+                let d2 = dx * dx + dy * dy;
+                if (d2 < 1) {
+                    dx = (hashNum(a.id + b.id) - 0.5) * 4;
+                    dy = (hashNum(b.id + a.id) - 0.5) * 4;
+                    d2 = dx * dx + dy * dy + 1;
+                }
+                const dist = Math.sqrt(d2);
+                const isoScale = ((a.degree === 0 || b.degree === 0) ? 0.65 : 1.0);
+                const repelMag = Math.min(18, (physics.repel * isoScale) / (dist * dist + 1400));
+                const minSep = a.radius + b.radius + 42;
+                const overlapPush = dist < minSep ? (minSep - dist) * 0.28 : 0;
+                const f = repelMag + overlapPush;
+                const ux = dx / dist;
+                const uy = dy / dist;
+                a.vx -= ux * f;
+                a.vy -= uy * f;
+                b.vx += ux * f;
+                b.vy += uy * f;
+            }
+        }
+
+        // 2. Yumuşak bağ yayları (fazla çekip kümeyi boğmaz)
+        edges.forEach(e => {
+            if (!visSet.has(e.source) || !visSet.has(e.target)) return;
+            const a = nodeMap.get(e.source);
+            const b = nodeMap.get(e.target);
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+            const hubFactor = Math.min(95, (Math.sqrt(a.degree || 0) + Math.sqrt(b.degree || 0)) * 12);
+            const targetLen = physics.linkDist + hubFactor;
+            const k = e.kind === "relation" ? 0.026 : 0.018;
+            const pull = (dist - targetLen) * k;
+            const ux = dx / dist;
+            const uy = dy / dist;
+            a.vx += ux * pull;
+            a.vy += uy * pull;
+            b.vx -= ux * pull;
+            b.vy -= uy * pull;
+        });
+
+        // 3. Hafif merkez çekimi (Düğümler merkeze yığılmaz, ferah dağılır)
+        const connCount = visNodes.filter(n => (n.degree || 0) > 0).length;
+        const outerOrbit = connCount > 0 ? 540 : 240;
+        visNodes.forEach(n => {
+            if ((n.degree || 0) === 0) {
+                const dist = Math.sqrt(n.x * n.x + n.y * n.y) || 1;
+                const radialDiff = dist - outerOrbit;
+                const pull = radialDiff * 0.015;
+                n.vx -= (n.x / dist) * pull;
+                n.vy -= (n.y / dist) * pull;
+            } else {
+                n.vx -= n.x * physics.centerForce;
+                n.vy -= n.y * physics.centerForce;
+            }
+        });
+
+        // 4. Sönümleme & Hız sınırı
+        let energy = 0;
+        const damping = isWarmup ? 0.82 : 0.85;
+        const maxSpeed = isWarmup ? 28 : 16;
+        visNodes.forEach(n => {
+            if (n.fx !== null && n.fy !== null) {
+                n.x = n.fx;
+                n.y = n.fy;
+                n.vx = 0;
+                n.vy = 0;
+                return;
+            }
+            n.vx *= damping;
+            n.vy *= damping;
+            const spd = Math.sqrt(n.vx * n.vx + n.vy * n.vy);
+            if (spd > maxSpeed) {
+                n.vx = (n.vx / spd) * maxSpeed;
+                n.vy = (n.vy / spd) * maxSpeed;
+            }
+            n.x += n.vx;
+            n.y += n.vy;
+            energy += n.vx * n.vx + n.vy * n.vy;
+        });
+        return energy / Math.max(1, nLen);
+    }
+
+    function renderCategoryChips() {
+        categoryChipsEl.innerHTML = "";
+        availableTypes.forEach(t => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            const on = enabledTypes.has(t.key);
+            btn.className = "gv-chip" + (on ? "" : " off");
+            const dot = document.createElement("span");
+            dot.className = "gv-dot";
+            dot.style.background = t.color;
+            btn.appendChild(dot);
+            btn.appendChild(document.createTextNode(t.label + " (" + t.count + ")"));
+            btn.addEventListener("click", function () {
+                if (enabledTypes.has(t.key) && enabledTypes.size > 1) {
+                    enabledTypes.delete(t.key);
+                } else if (enabledTypes.has(t.key) && enabledTypes.size === 1) {
+                    availableTypes.forEach(at => enabledTypes.add(at.key));
+                } else {
+                    enabledTypes.add(t.key);
+                }
+                renderCategoryChips();
+                updateStatsBadge();
+                alpha = 0.25;
+                startAnim();
+            });
+            categoryChipsEl.appendChild(btn);
+        });
+    }
+
+    function updateStatsBadge() {
+        const visNodes = nodes.filter(isNodeVisible);
+        const visSet = new Set(visNodes.map(n => n.id));
+        const visEdgeCount = edges.filter(e => visSet.has(e.source) && visSet.has(e.target)).length;
+        const isoCount = visNodes.filter(n => (n.degree || 0) === 0).length;
+        statsBadge.textContent = visNodes.length + " Düğüm · " + visEdgeCount + " Bağ" + (isoCount ? (" · " + isoCount + " Bağsız") : "");
+    }
+
+    function fitView() {
+        const visNodes = nodes.filter(isNodeVisible);
+        if (!visNodes.length) { cam = { x: 0, y: 0, scale: 1 }; scheduleDraw(); return; }
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        visNodes.forEach(n => {
+            minX = Math.min(minX, n.x - 50);
+            maxX = Math.max(maxX, n.x + 50);
+            minY = Math.min(minY, n.y - 50);
+            maxY = Math.max(maxY, n.y + 50);
+        });
+        const spanW = Math.max(240, maxX - minX);
+        const spanH = Math.max(240, maxY - minY);
+        const padW = Math.max(200, viewW - 150);
+        const padH = Math.max(200, viewH - 160);
+        cam.x = (minX + maxX) / 2;
+        cam.y = (minY + maxY) / 2;
+        cam.scale = Math.max(0.25, Math.min(1.05, Math.min(padW / spanW, padH / spanH)));
+        scheduleDraw();
+    }
+
+    function focusOnNode(id) {
+        const n = nodeMap.get(id);
+        if (!n) return;
+        selectedId = id;
+        cam.x = n.x;
+        cam.y = n.y;
+        cam.scale = Math.max(cam.scale, 1.0);
+        updateInspector();
+        scheduleDraw();
+    }
+
+    function openTargetPage(n) {
+        if (!n || !n.nav_target) return;
+        setValue({ action: "goto", kind: n.kind, target: n.nav_target, sid: n.sid || "" });
+    }
+
+    function updateInspector() {
+        const n = selectedId ? nodeMap.get(selectedId) : null;
+        if (!n || !isNodeVisible(n)) {
+            inspCard.classList.remove("open");
+            return;
+        }
+        inspBadges.innerHTML = "";
+        const typePill = document.createElement("span");
+        typePill.className = "gv-type-pill";
+        const dot = document.createElement("span");
+        dot.className = "gv-dot";
+        dot.style.background = n.color;
+        typePill.appendChild(dot);
+        typePill.appendChild(document.createTextNode(n.type_label));
+        inspBadges.appendChild(typePill);
+
+        if (n.is_secret) {
+            const sec = document.createElement("span");
+            sec.className = "gv-secret-pill";
+            sec.textContent = "🔒 Gizli (DM)";
+            inspBadges.appendChild(sec);
+        }
+
+        inspTitle.textContent = n.name;
+        inspSub.textContent = n.subtitle || "";
+        inspExcerpt.textContent = n.excerpt || "";
+
+        const neighbors = Array.from(adjMap.get(n.id) || [])
+            .map(id => nodeMap.get(id))
+            .filter(nb => nb && isNodeVisible(nb))
+            .sort((a, b) => a.name.localeCompare(b.name, "tr"));
+
+        inspNeighList.innerHTML = "";
+        if (neighbors.length === 0) {
+            inspNeighTitle.textContent = "Bağlantı yok (İzole Düğüm)";
+        } else {
+            inspNeighTitle.textContent = "Bağlı Düğümler (" + neighbors.length + ")";
+            neighbors.forEach(nb => {
+                const nbBtn = document.createElement("button");
+                nbBtn.type = "button";
+                nbBtn.className = "gv-neigh-btn";
+                nbBtn.textContent = nb.name;
+                nbBtn.addEventListener("click", function () { focusOnNode(nb.id); });
+                inspNeighList.appendChild(nbBtn);
+            });
+        }
+        inspNeighWrap.style.display = "flex";
+        btnOpenTarget.textContent = n.kind === "session" ? "📜 Oturuma Git ➔" : "📄 Sayfayı Aç ➔";
+        btnOpenTarget.onclick = function () { openTargetPage(n); };
+        inspCard.classList.add("open");
+    }
+
+    function boxesCollide(a, b) {
+        return !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, viewW, viewH);
+
+        const styles = getComputedStyle(shell);
+        const textMain = styles.getPropertyValue("--text-main").trim() || "#F1ECE3";
+        const bgCanvas = styles.getPropertyValue("--bg-canvas").trim() || "#09080d";
+        const bgSurface = styles.getPropertyValue("--bg-surface").trim() || "rgba(18,16,24,0.84)";
+        const edgeBase = styles.getPropertyValue("--edge-base").trim() || "rgba(220,206,190,0.38)";
+        const accent = styles.getPropertyValue("--accent").trim() || "#E07A5F";
+        const gridDot = styles.getPropertyValue("--grid-dot").trim() || "rgba(255,248,235,0.08)";
+
+        // Arka plan yumuşak noktalı uzay/atlas ızgarası
+        const gridStep = Math.max(24, 52 * cam.scale);
+        const offX = ((viewW / 2 - cam.x * cam.scale) % gridStep + gridStep) % gridStep;
+        const offY = ((viewH / 2 - cam.y * cam.scale) % gridStep + gridStep) % gridStep;
+        ctx.fillStyle = gridDot;
+        for (let gx = offX; gx < viewW; gx += gridStep) {
+            for (let gy = offY; gy < viewH; gy += gridStep) {
+                ctx.fillRect(gx - 0.8, gy - 0.8, 1.5, 1.5);
+            }
+        }
+
+        const visNodes = nodes.filter(isNodeVisible);
+        const visSet = new Set(visNodes.map(n => n.id));
+        const activeId = hoveredId || selectedId;
+        const activeNeigh = activeId ? (adjMap.get(activeId) || new Set()) : null;
+
+        const q = searchQuery.trim().toLocaleLowerCase("tr");
+        const matchedIds = new Set();
+        if (q) {
+            visNodes.forEach(n => {
+                const hay = (n.name + " " + n.type_label + " " + (n.subtitle || "")).toLocaleLowerCase("tr");
+                if (hay.includes(q)) matchedIds.add(n.id);
+            });
+        }
+
+        // 1. İnce ve boğmayan ipeksi bağlar
+        edges.forEach(e => {
+            if (!visSet.has(e.source) || !visSet.has(e.target)) return;
+            const a = nodeMap.get(e.source);
+            const b = nodeMap.get(e.target);
+            const sa = worldToScreen(a.x, a.y);
+            const sb = worldToScreen(b.x, b.y);
+
+            const touchesActive = activeId && (e.source === activeId || e.target === activeId);
+            const secretDim = highlightSecret && !(a.is_secret || b.is_secret);
+            const searchDim = q && !(matchedIds.has(a.id) && matchedIds.has(b.id)) && !touchesActive;
+
+            let lineAlpha = e.kind === "relation" ? 0.34 : (e.kind === "session" ? 0.28 : 0.19);
+            let lineWidth = e.kind === "relation" ? 1.35 : (e.kind === "session" ? 1.15 : 0.85);
+
+            if (activeId) {
+                lineAlpha = touchesActive ? 0.94 : 0.06;
+                if (touchesActive) lineWidth += 0.9;
+            } else if (secretDim || searchDim) {
+                lineAlpha = 0.05;
+            }
+
+            ctx.save();
+            ctx.globalAlpha = lineAlpha;
+            ctx.strokeStyle = touchesActive ? accent : (e.kind === "session" ? "#F59E0B" : edgeBase);
+            ctx.lineWidth = lineWidth;
+            if (e.kind === "session" || a.is_secret || b.is_secret) {
+                ctx.setLineDash([4, 4]);
+            }
+            if (touchesActive) {
+                ctx.shadowColor = accent;
+                ctx.shadowBlur = 9;
+            }
+            ctx.beginPath();
+            ctx.moveTo(sa.x, sa.y);
+            ctx.lineTo(sb.x, sb.y);
+            ctx.stroke();
+
+            if (touchesActive && e.label && cam.scale >= 0.45) {
+                const mx = (sa.x + sb.x) / 2;
+                const my = (sa.y + sb.y) / 2;
+                ctx.setLineDash([]);
+                ctx.shadowBlur = 0;
+                ctx.font = "600 10px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+                const tw = ctx.measureText(e.label).width;
+                ctx.globalAlpha = 0.92;
+                ctx.fillStyle = bgSurface;
+                ctx.fillRect(mx - tw / 2 - 5, my - 8, tw + 10, 16);
+                ctx.fillStyle = textMain;
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText(e.label, mx, my);
+            }
+            ctx.restore();
+        });
+
+        // 2. Düğümleri çiz (öncelikli olanlar etiket çakışma testinde önde)
+        const labelThreshold = physics.labelMode === 2 ? 0.15 : (physics.labelMode === 1 ? 0.56 : 1.45);
+        const placedLabels = [];
+
+        const drawQueue = visNodes.slice().sort((a, b) => {
+            const pa = (a.id === activeId ? 3 : 0) + (activeNeigh && activeNeigh.has(a.id) ? 2 : 0) + (matchedIds.has(a.id) ? 2 : 0);
+            const pb = (b.id === activeId ? 3 : 0) + (activeNeigh && activeNeigh.has(b.id) ? 2 : 0) + (matchedIds.has(b.id) ? 2 : 0);
+            return pb - pa;
+        });
+
+        // Düğüm daireleri
+        visNodes.forEach(n => {
+            const p = worldToScreen(n.x, n.y);
+            const r = Math.max(4.5, n.radius * Math.pow(cam.scale, 0.55));
+            if (p.x + r + 80 < 0 || p.x - r - 80 > viewW || p.y + r + 60 < 0 || p.y - r - 60 > viewH) {
+                return;
+            }
+
+            const isHighlighted = (n.id === activeId) || (activeNeigh && activeNeigh.has(n.id));
+            const isMatched = matchedIds.has(n.id);
+            let nodeAlpha = 1.0;
+            if (activeId && !isHighlighted) nodeAlpha = 0.14;
+            else if (q && !isMatched && !isHighlighted) nodeAlpha = 0.15;
+            else if (highlightSecret && !n.is_secret) nodeAlpha = 0.16;
+
+            ctx.save();
+            ctx.globalAlpha = nodeAlpha;
+
+            if (n.id === selectedId || n.id === hoveredId || isMatched) {
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, r + 4.5, 0, Math.PI * 2);
+                ctx.strokeStyle = isMatched ? "#FBBF24" : accent;
+                ctx.lineWidth = 2.1;
+                ctx.shadowColor = isMatched ? "#FBBF24" : n.color;
+                ctx.shadowBlur = 14;
+                ctx.stroke();
+                ctx.shadowBlur = 0;
+            }
+
+            if (n.is_secret) {
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, r + 2.6, 0, Math.PI * 2);
+                ctx.setLineDash([3, 3]);
+                ctx.strokeStyle = n.color;
+                ctx.lineWidth = 1.25;
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+            ctx.fillStyle = n.color;
+            ctx.shadowColor = n.color;
+            ctx.shadowBlur = isHighlighted ? 14 : 5;
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            ctx.lineWidth = 1.4;
+            ctx.strokeStyle = bgCanvas;
+            ctx.stroke();
+            ctx.restore();
+        });
+
+        // Düğüm etiketleri (öncelikli + çakışmasız)
+        drawQueue.forEach(n => {
+            const p = worldToScreen(n.x, n.y);
+            const r = Math.max(4.5, n.radius * Math.pow(cam.scale, 0.55));
+            if (p.x + r + 80 < 0 || p.x - r - 80 > viewW || p.y + r + 60 < 0 || p.y - r - 60 > viewH) {
+                return;
+            }
+
+            const isHighlighted = (n.id === activeId) || (activeNeigh && activeNeigh.has(n.id));
+            const isMatched = matchedIds.has(n.id);
+            const showWanted =
+                isHighlighted ||
+                isMatched ||
+                (highlightSecret && n.is_secret) ||
+                (cam.scale >= labelThreshold);
+
+            if (!showWanted) return;
+
+            let nodeAlpha = 1.0;
+            if (activeId && !isHighlighted) nodeAlpha = 0.14;
+            else if (q && !isMatched && !isHighlighted) nodeAlpha = 0.15;
+            else if (highlightSecret && !n.is_secret) nodeAlpha = 0.16;
+
+            const rawName = n.name.length > 26 && !isHighlighted ? (n.name.slice(0, 24) + "…") : n.name;
+            const labelText = (n.is_secret && isDm ? "🔒 " : "") + rawName;
+            const fontSize = isHighlighted ? 11.5 : 10.5;
+
+            ctx.save();
+            ctx.font = (isHighlighted ? "700 " : "500 ") + fontSize + "px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+            const tw = ctx.measureText(labelText).width;
+            const lx = p.x;
+            const ly = p.y + r + 11;
+            const box = {
+                x1: lx - tw / 2 - 4,
+                y1: ly - fontSize / 2 - 2,
+                x2: lx + tw / 2 + 4,
+                y2: ly + fontSize / 2 + 2,
+            };
+
+            const forceDraw = isHighlighted || isMatched || physics.labelMode === 2;
+            if (!forceDraw && placedLabels.some(pb => boxesCollide(box, pb))) {
+                ctx.restore();
+                return;
+            }
+            placedLabels.push(box);
+
+            ctx.globalAlpha = Math.min(0.88, nodeAlpha * 0.82);
+            ctx.fillStyle = "rgba(10, 9, 14, 0.78)";
+            ctx.fillRect(box.x1, box.y1, tw + 8, fontSize + 4);
+
+            ctx.globalAlpha = nodeAlpha;
+            ctx.fillStyle = textMain;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(labelText, lx, ly);
+            ctx.restore();
+        });
+    }
+
+    function scheduleDraw() {
+        if (!rafId) startAnim();
+    }
+
+    function startAnim() {
+        if (rafId) return;
+        function tick() {
+            const energy = stepPhysics(false);
+            draw();
+            if (dragNode || alpha > 0.008 || energy > 0.015) {
+                alpha *= 0.94;
+                rafId = requestAnimationFrame(tick);
+            } else {
+                alpha = 0;
+                rafId = null;
+            }
+        }
+        rafId = requestAnimationFrame(tick);
+    }
+
+    function hitTest(sx, sy) {
+        const visNodes = nodes.filter(isNodeVisible);
+        for (let i = visNodes.length - 1; i >= 0; i--) {
+            const n = visNodes[i];
+            const p = worldToScreen(n.x, n.y);
+            const r = Math.max(6, n.radius * Math.pow(cam.scale, 0.55)) + 5;
+            const dx = sx - p.x;
+            const dy = sy - p.y;
+            if (dx * dx + dy * dy <= r * r) return n;
+        }
+        return null;
+    }
+
+    canvas.addEventListener("pointerdown", function (ev) {
+        const rect = canvas.getBoundingClientRect();
+        const sx = ev.clientX - rect.left;
+        const sy = ev.clientY - rect.top;
+        pointerDownPos = { x: sx, y: sy };
+        pointerMoved = false;
+        const hit = hitTest(sx, sy);
+        if (hit) {
+            dragNode = hit;
+            const w = screenToWorld(sx, sy);
+            dragNode.fx = w.x;
+            dragNode.fy = w.y;
+            canvas.classList.add("grabbing");
+            canvas.setPointerCapture(ev.pointerId);
+            alpha = 0.4;
+            startAnim();
+        } else {
+            isPanning = true;
+            lastPanPos = { x: sx, y: sy };
+            canvas.classList.add("grabbing");
+            canvas.setPointerCapture(ev.pointerId);
+        }
+    });
+
+    canvas.addEventListener("pointermove", function (ev) {
+        const rect = canvas.getBoundingClientRect();
+        const sx = ev.clientX - rect.left;
+        const sy = ev.clientY - rect.top;
+
+        if (Math.hypot(sx - pointerDownPos.x, sy - pointerDownPos.y) > 5) {
+            pointerMoved = true;
+        }
+
+        if (dragNode) {
+            const w = screenToWorld(sx, sy);
+            dragNode.fx = w.x;
+            dragNode.fy = w.y;
+            alpha = 0.35;
+            startAnim();
+            return;
+        }
+        if (isPanning) {
+            cam.x -= (sx - lastPanPos.x) / cam.scale;
+            cam.y -= (sy - lastPanPos.y) / cam.scale;
+            lastPanPos = { x: sx, y: sy };
+            scheduleDraw();
+            return;
+        }
+        const hit = hitTest(sx, sy);
+        const nextHover = hit ? hit.id : null;
+        canvas.classList.toggle("pointer", Boolean(hit));
+        if (nextHover !== hoveredId) {
+            hoveredId = nextHover;
+            scheduleDraw();
+        }
+    });
+
+    function finishPointer(ev) {
+        const rect = canvas.getBoundingClientRect();
+        const sx = ev.clientX - rect.left;
+        const sy = ev.clientY - rect.top;
+
+        if (dragNode) {
+            if (!pointerMoved) {
+                selectedId = dragNode.id;
+                updateInspector();
+            }
+            dragNode.fx = null;
+            dragNode.fy = null;
+            dragNode = null;
+            alpha = 0.25;
+            startAnim();
+        } else if (isPanning) {
+            isPanning = false;
+            if (!pointerMoved) {
+                const hit = hitTest(sx, sy);
+                if (!hit) {
+                    selectedId = null;
+                    updateInspector();
+                    scheduleDraw();
+                }
+            }
+        }
+        canvas.classList.remove("grabbing");
+        if (canvas.hasPointerCapture(ev.pointerId)) {
+            canvas.releasePointerCapture(ev.pointerId);
+        }
+    }
+
+    canvas.addEventListener("pointerup", finishPointer);
+    canvas.addEventListener("pointercancel", finishPointer);
+
+    canvas.addEventListener("dblclick", function (ev) {
+        const rect = canvas.getBoundingClientRect();
+        const hit = hitTest(ev.clientX - rect.left, ev.clientY - rect.top);
+        if (hit) openTargetPage(hit);
+    });
+
+    canvas.addEventListener("wheel", function (ev) {
+        ev.preventDefault();
+        const rect = canvas.getBoundingClientRect();
+        const sx = ev.clientX - rect.left;
+        const sy = ev.clientY - rect.top;
+        const before = screenToWorld(sx, sy);
+        const factor = ev.deltaY < 0 ? 1.12 : 0.89;
+        cam.scale = Math.max(0.20, Math.min(3.5, cam.scale * factor));
+        const after = screenToWorld(sx, sy);
+        cam.x += before.x - after.x;
+        cam.y += before.y - after.y;
+        scheduleDraw();
+    }, { passive: false });
+
+    searchInput.addEventListener("input", function () {
+        searchQuery = searchInput.value;
+        scheduleDraw();
+    });
+    searchInput.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" && searchQuery.trim()) {
+            const q = searchQuery.trim().toLocaleLowerCase("tr");
+            const hit = nodes.find(n => isNodeVisible(n) && n.name.toLocaleLowerCase("tr").includes(q));
+            if (hit) focusOnNode(hit.id);
+        }
+    });
+
+    btnHideIsolated.addEventListener("click", function () {
+        hideIsolated = !hideIsolated;
+        btnHideIsolated.classList.toggle("active", hideIsolated);
+        updateStatsBadge();
+        updateInspector();
+        alpha = 0.25;
+        startAnim();
+    });
+
+    btnSecretOnly.addEventListener("click", function () {
+        highlightSecret = !highlightSecret;
+        btnSecretOnly.classList.toggle("active", highlightSecret);
+        scheduleDraw();
+    });
+
+    document.getElementById("btnZoomIn").addEventListener("click", function () {
+        cam.scale = Math.min(3.5, cam.scale * 1.22);
+        scheduleDraw();
+    });
+    document.getElementById("btnZoomOut").addEventListener("click", function () {
+        cam.scale = Math.max(0.20, cam.scale / 1.22);
+        scheduleDraw();
+    });
+    document.getElementById("btnFit").addEventListener("click", fitView);
+    btnPhysics.addEventListener("click", function () {
+        const isOpen = physicsPanel.classList.toggle("open");
+        btnPhysics.classList.toggle("active", isOpen);
+    });
+    document.getElementById("btnCloseInsp").addEventListener("click", function () {
+        selectedId = null;
+        updateInspector();
+        scheduleDraw();
+    });
+
+    function bindSlider(rngId, valId, prop, fmt) {
+        const rng = document.getElementById(rngId);
+        const valEl = document.getElementById(valId);
+        rng.addEventListener("input", function () {
+            const v = Number(rng.value);
+            physics[prop] = v;
+            valEl.textContent = fmt ? fmt(v) : String(v);
+            alpha = 0.45;
+            startAnim();
+        });
+    }
+    bindSlider("rngRepel", "valRepel", "repel");
+    bindSlider("rngLinkDist", "valLinkDist", "linkDist");
+    bindSlider("rngCenter", "valCenter", "centerForce", v => v.toFixed(3));
+    bindSlider("rngLabel", "valLabel", "labelMode", v => (v === 0 ? "Az" : (v === 2 ? "Hepsi" : "Normal")));
+
+    new ResizeObserver(resizeCanvas).observe(shell);
+
+    window.addEventListener("message", function (e) {
+        if (!e.data || e.data.type !== "streamlit:render") return;
+        const args = e.data.args || {};
+        isDm = Boolean(args.is_dm);
+        const h = Math.max(460, Number(args.height) || 680);
+        shell.style.height = h + "px";
+        btnSecretOnly.style.display = isDm ? "inline-flex" : "none";
+        applyTheme(args.theme, args.theme_mode);
+        resizeCanvas();
+        buildGraph(args.graph, args.focus_id);
+        setHeight(h + 4);
+    });
+
+    send("streamlit:componentReady", { apiVersion: 1 });
+</script>
+</body>
+</html>

@@ -39,10 +39,12 @@ def _render_sessions_tab(sessions: list, aliases: dict, dm_mode: bool):
         st.info("Henüz kaydedilmiş bir session notu bulunmamaktadır.")
         return
 
+    selected_sid = st.query_params.get("sid", "")
     for idx, s in enumerate(reversed(sessions)):
         icon = ("🟢 " if s.is_published else "📝 ") if dm_mode else ""
         date_suffix = f" — 📅 {s.session_date}" if s.session_date else ""
-        with st.expander(f"{icon}Session {s.session_number}: {s.title}{date_suffix}", expanded=(idx == 0)):
+        is_expanded = (s.id == selected_sid) if selected_sid else (idx == 0)
+        with st.expander(f"{icon}Session {s.session_number}: {s.title}{date_suffix}", expanded=is_expanded):
             st.markdown(renderLinks(s.summary_player, aliases) if s.summary_player else "Özet henüz eklenmemiş", unsafe_allow_html=True)
             if dm_mode and s.dm_notes:
                 st.warning("DM Session Notları")

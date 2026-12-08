@@ -80,6 +80,18 @@ def render_entity_detail_view(name: str):
         else:
             st.caption("Bağlantılar henüz keşfedilmedi.")
 
+        if entity.entity_type != "monster" and st.button(
+            "Ağda Gör (Evren Atlası)",
+            icon=":material/hub:",
+            key=f"graph_focus_{entity.id}",
+            help="Bu kartı Evren Atlası üzerinde odakla",
+            width="stretch",
+        ):
+            st.query_params.pop("page", None)
+            st.query_params.pop("sid", None)
+            st.query_params["focus"] = entity.id
+            st.rerun()
+
     # SOL SÜTUN: İçerik / Düzenleme ve Modüler Alt Bileşenler
     with left:
         if dm_mode and st.toggle("✏️ Düzenle", key=f"edit_{entity.id}"):
